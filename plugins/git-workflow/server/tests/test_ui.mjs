@@ -811,6 +811,12 @@ page.setMode("threads");
 const threadsBox = document.getElementById("threadsWrap");
 ok("A chi tocca pairs the issues with their PRs, grouped by who must move",
    threadsBox.classList.contains("on") && /thrHead/.test(threadsBox.innerHTML) && triaged.threads.groups.length > 0);
+const cards = [...threadsBox.querySelectorAll(".thr")];
+const withPr = cards.filter(c => c.querySelector(".thrNode.pr"));
+ok("an issue a PR already carries shows only as the PR's closes line",
+   withPr.some(c => c.querySelector(".thrCloses")) &&
+   withPr.every(c => !c.querySelector('[data-goto="issue"].thrNode')) &&
+   cards.some(c => !c.querySelector(".thrNode.pr") && c.querySelector('[data-goto="issue"].thrNode')));
 const node = threadsBox.querySelectorAll("[data-goto]")[0];
 node.click();
 ok("a node opens its PR or issue in its own section, open in place",

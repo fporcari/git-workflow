@@ -69,10 +69,15 @@ def _issue_move(issue, me):
         return RELEASE, (issue.get("cross") or {}).get("note") or "in collaudo"
     owners = issue.get("assignees") or []
     if me in owners:
-        return MINE, "iniziala"
-    if owners:
-        return owners[0], "di %s" % owners[0]
-    return NOBODY, "da prendere"
+        group, move = MINE, "iniziala"
+    elif owners:
+        group, move = owners[0], "di %s" % owners[0]
+    else:
+        group, move = NOBODY, "da prendere"
+    cross = issue.get("cross") or {}
+    if cross.get("fixed_on_default"):
+        move = cross.get("note") or "da chiudere"
+    return group, move
 
 
 def build(prs, issues, me):

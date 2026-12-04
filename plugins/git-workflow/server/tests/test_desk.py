@@ -2443,6 +2443,15 @@ class IssueCrossCheck(unittest.TestCase):
                                              {"source": {}}, None]}}
         self.assertEqual(github_provider._open_prs_on(issue, REPO), [4, 9])
 
+    def test_github_keeps_a_merged_closing_pr_out_of_the_open_ones(self):
+        issue = {"closedByPullRequestsReferences": {"nodes": [
+                     {"number": 4, "state": "OPEN", "baseRefName": "develop"},
+                     {"number": 3, "state": "MERGED", "baseRefName": "develop"},
+                     {"number": 2, "state": "CLOSED", "baseRefName": "develop"}]},
+                 "timelineItems": {"nodes": []}}
+        self.assertEqual(github_provider._open_prs_on(issue, REPO), [4])
+        self.assertEqual(github_provider._merged_prs_on(issue), [{"n": 3, "base": "develop"}])
+
     def test_forgejo_reads_the_citations_from_the_timeline(self):
         def ref(kind, n, state="open", pull=True, repo=REPO):
             return {"type": kind, "ref_issue": {

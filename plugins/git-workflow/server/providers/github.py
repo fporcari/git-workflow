@@ -104,7 +104,8 @@ def _graphql(doc, timeout=90, **variables):
 
 def _open_prs_on(issue, repo):
     """Open PRs of this repository that close the issue or merely cite it."""
-    linked = {pr["number"] for pr in issue["closedByPullRequestsReferences"]["nodes"]}
+    linked = {pr["number"] for pr in issue["closedByPullRequestsReferences"]["nodes"]
+              if pr.get("state", "OPEN") == "OPEN"}
     for event in issue["timelineItems"]["nodes"]:
         source = (event or {}).get("source") or {}
         if (source.get("state") == "OPEN"
@@ -112,6 +113,13 @@ def _open_prs_on(issue, repo):
                 == repo.lower()):
             linked.add(source["number"])
     return sorted(linked)
+
+
+def _merged_prs_on(issue):
+    """Merged PRs that close the issue: GitHub lists them with the open ones."""
+    return [{"n": pr["number"], "base": pr.get("baseRefName")}
+            for pr in issue["closedByPullRequestsReferences"]["nodes"]
+            if pr.get("state") == "MERGED"]
 
 
 class GitHubProvider(Provider):
@@ -309,6 +317,7 @@ class GitHubProvider(Provider):
                 "comments": issue["comments"]["totalCount"],
                 "url": issue["url"],
                 "prs": _open_prs_on(issue, repo),
+                "merged_prs": _merged_prs_on(issue),
             })
         rows.sort(key=lambda r: r["created"], reverse=True)
         return {"rows": rows, "total": total, "truncated": more}

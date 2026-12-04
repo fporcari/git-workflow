@@ -241,6 +241,8 @@ tr.expand td{background:var(--raised);padding:4px 14px 14px 72px;border-bottom:1
 .thrNode .who{font-size:12px;color:var(--muted);white-space:nowrap}
 .thrNode .title{grid-column:2/4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thrNone{margin-left:14px;padding:6px 8px;border:1px dashed var(--line2);border-radius:8px;color:var(--muted);font-size:12px}
+.thrCloses{margin-left:22px;padding:0 8px;border:0;background:none;text-align:left;color:var(--muted);font-size:12px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thrCloses:hover{color:var(--ink);text-decoration:underline}
 .thrLinks{display:flex;flex-wrap:wrap;gap:4px 12px;padding-left:6px;font-size:12px;color:var(--muted)}
 .thrLinks .warn{color:var(--amber)}
 .thrMove{display:flex;align-items:center;gap:8px;padding-left:6px}
@@ -1252,7 +1254,7 @@ function threadCard(t){
   const cls={me:"attention",untriaged:"untriaged",nobody:"waiting"}[t.group]||"waiting";
   const who=issue?(issue.assignees||[]).join(", ")||"nessuno":"";
   const out=[];
-  if(issue)out.push(`<button class="thrNode" data-goto="issue" data-k="${esc(issue.repo+"#"+issue.n)}">
+  if(issue&&!t.prs.length)out.push(`<button class="thrNode" data-goto="issue" data-k="${esc(issue.repo+"#"+issue.n)}">
       <i>◯</i><span class="ref">${esc(refName(issue.repo+"#"+issue.n))}${issue.type?` <span class="tag ${esc(issue.type)}">${esc(issue.type)}</span>`:""}</span>
       <span class="who">di ${esc(issue.author||"ghost")} · <span style="${who==="nessuno"?"color:var(--amber)":""}">${esc(who)}</span></span>
       <span class="title">${esc(issue.title)}</span></button>`);
@@ -1266,6 +1268,7 @@ function threadCard(t){
       <span class="who">${esc(p.author||"")} · ${esc(p.merge||"…")}</span>
       <span class="title">${esc(p.title||"")}</span></button>`);
   }
+  if(issue&&t.prs.length)out.push(`<button class="thrCloses" data-goto="issue" data-k="${esc(issue.repo+"#"+issue.n)}">chiude ${esc(refName(issue.repo+"#"+issue.n))} · ${esc(issue.title)}</button>`);
   if(issue&&!t.prs.length)out.push(`<div class="thrNone">nessuna PR aperta la cita</div>`);
   const links=[];
   for(const ref of t.same_title||[])links.push(`<span class="warn">stesso titolo di ${esc(refName(ref))}</span>`);
