@@ -372,7 +372,7 @@ let meta={},writeToken="",DESK="pr",deskKind=null,prs=[],issues=[],issueOthers=[
 let threads={groups:[],people:{},total:0},scope={name:"",members:[]},labels={},multi=false;
 let hiddenRepos=new Set(),personFilter=null;
 let loaded=false,view=null,query="",agentReady=true;
-let issuesTruncated=null,issuesWithPr=0,issuesTaken=0,triageComplete=false,ranked=false;
+let issuesTruncated=null,issuesWithPr=0,issuesPending=0,issuesTaken=0,triageComplete=false,ranked=false;
 let selected=null,openRow=null,sort={key:"created",dir:-1},acting={},truncated=null,pendingMerge=false;
 /* where every row stands, from the server's stances: key → the card it sent */
 let stances={},waitingAuthor=0,prepare={},skippedPrs=new Set();
@@ -581,7 +581,7 @@ function applyDesk(d){
   threads=d.threads||threads;
   session=d.queue.session;lastGenerated=d.generated;lastPaintAt=Date.now();
   truncated=d.queue.truncated?d.queue.total:null;
-  issuesTruncated=d.issues.truncated?d.issues.total:null;issuesWithPr=d.issues.excluded_with_pr||0;issuesTaken=d.issues.excluded_taken||0;
+  issuesTruncated=d.issues.truncated?d.issues.total:null;issuesWithPr=d.issues.excluded_with_pr||0;issuesPending=d.issues.excluded_pending_release||0;issuesTaken=d.issues.excluded_taken||0;
   triageComplete=!!d.queue.triage_complete;
   ranked=!!d.issues.ranked;
   shortlist=d.issues.shortlist||null;
@@ -748,6 +748,7 @@ function prsIn(id){
 function issuesIn(id){
   if(id==="close"||id==="claude")return issues.filter(r=>(stances["i"+rk(r)]||{}).step===id);
   if(id==="withpr")return issueOthers.filter(r=>r.excluded==="with_pr");
+  if(id==="collaudo")return issueOthers.filter(r=>r.excluded==="pending_release");
   if(id==="taken")return issueOthers.filter(r=>r.excluded==="taken");
   if(id==="free")return issues.filter(r=>!r.assignees.length);
   if(id==="shortlist")return issues.filter(r=>r.in_shortlist);
@@ -786,6 +787,7 @@ const VIEWS=()=>DESK==="threads"?[]:DESK==="issue"?[
   {id:"shortlist",label:"Shortlist",tip:"Le 10 issue più recenti che nessuno ha preso e su cui non hai ancora scritto, senza PR aperte"},
   {id:"free",label:"Unassigned",tip:"Le candidate per issue-loop: nessuno le ha ancora prese"},
   {id:"withpr",label:"Con PR",tip:"Issue che una PR aperta chiude o cita: il lavoro è già partito"},
+  {id:"collaudo",label:"In collaudo",tip:"Issue che una PR mergiata su un branch diverso dal default chiude: aspettano il rilascio, non si prendono né si chiudono"},
   {id:"taken",label:"Di altri",tip:"Issue assegnate a qualcun altro: nel workflow Softwell non si lavora su una issue di altri"},
 ]:[
   {id:"see",label:"Da vedere",cls:"t-q",tip:"Dove la prossima mossa è tua: le review che ti chiedono, le tue PR da mergiare, sistemare o decidere, le risposte che devi. Spuntale e ▶ pr-loop"},
@@ -1012,10 +1014,10 @@ function renderTable(){
   head.innerHTML=`<tr>${pickHead(list)}<th class="markCol"></th>${th("title",isIssue?"issue":"pull request")}${isIssue?th("assignees","assignee",'class="moveCol"'):'<th class="linkCol"></th>'}</tr>`;
   tb.innerHTML=list.map((r,i)=>{
     const k=rk(r),s=stanceOf(r),open=openRow===k;
-    const cls=s?"s-"+s.step:isIssue?(r.excluded==="with_pr"||r.assignees.length?"waiting":"attention"):r.state;
+    const cls=s?"s-"+s.step:isIssue?(r.excluded==="with_pr"||r.excluded==="pending_release"||r.assignees.length?"waiting":"attention"):r.state;
     const rowCls=`row ${cls}${i%2?" alt":""}${selected===k?" selected":""}${picked.has(k)?" picked":""}${onNow(r)?" working":""}${open?" open":""}`;
     const mark=s?STANCE[s.step].mark:isIssue?(r.assignees.length?"○":"!"):MARK[r.state];
-    const pill=stancePill(r)||(isIssue?(r.assignees.join(", ")||(r.excluded==="with_pr"?"PR aperta":"nessuno")):r.todo);
+    const pill=stancePill(r)||(isIssue?(r.excluded==="pending_release"?"in collaudo":r.assignees.join(", ")||(r.excluded==="with_pr"?"PR aperta":"nessuno")):r.todo);
     const l1=isIssue
       ?`${repoChip(r)}<b class="num">#${r.n}</b>${authorChip(r.author)}<span class="tag ${esc(r.type)}">${esc(r.type)}</span>${(r.labels||[]).slice(0,2).map(l=>`<span class="tag">${esc(l)}</span>`).join("")}${onNow(r)?'<span class="nowChip"><i></i>ora</span>':""}<span class="when">${r.comments?`${r.comments} comm. · `:""}${ageDays(r.created)}g</span>`
       :`${repoChip(r)}<b class="num">#${r.n}</b>${closesLine(r)}<span class="check ${r.merge||"pending"}" title="merge ${esc(r.merge||"in arrivo")}">●</span>${onNow(r)?'<span class="nowChip"><i></i>ora</span>':""}<span class="when">${esc(r.author)} · ${ageDays(r.created)}g</span>`;
@@ -1542,7 +1544,7 @@ function renderNotes(){
   const p=(prepare||{})[DESK==="issue"?"issue":"pr"];
   if(p&&p.phrase)notes.push(`Preparazione: ${esc(p.phrase)}.`);
   if(truncated)notes.push(`<b>Coda troncata:</b> il provider dichiara ${truncated} PR e la pagina ne porta ${prs.length}.`);
-  if(issuesTruncated)notes.push(`<b>Issue troncate:</b> il repo ne ha ${issuesTruncated} aperte e il desk ne ha lette ${issues.length+issuesWithPr+issuesTaken}.`);
+  if(issuesTruncated)notes.push(`<b>Issue troncate:</b> il repo ne ha ${issuesTruncated} aperte e il desk ne ha lette ${issues.length+issuesWithPr+issuesPending+issuesTaken}.`);
   if(pendingMerge)notes.push("Lo stato di merge arriva un attimo dopo: la tabella si riempie da sola.");
   $("noteBox").innerHTML=notes.join(" · ");
 }

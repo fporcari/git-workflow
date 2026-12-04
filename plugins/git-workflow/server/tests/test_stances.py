@@ -261,6 +261,17 @@ class Issues(unittest.TestCase):
         self.assertEqual(close["body"], "Fixed by #1099, already merged.")
         self.assertNotIn(fixed, [card["n"] for card in issue["pending"]])
 
+    def test_an_issue_in_collaudo_is_never_proposed_for_closing(self):
+        fixed = self.shortlist[0]
+        analyze_issue(fixed, fixed_by=1099)
+        self.desk.provider.data["pull_links"] = {"open": [], "merged": [
+            {"n": 1099, "base": "release", "merge_commit": None,
+             "closes": [{"issue": fixed, "source": "body"}]}]}
+        cache.clear(REPO)
+        issue = self.desk.stances()["issue"]
+        self.assertEqual(steps(issue)["close"], [])
+        self.assertNotIn(fixed, [card["n"] for card in issue["pending"]])
+
     def test_a_reading_the_issue_moved_past_is_not_used(self):
         n = self.shortlist[0]
         analyze_issue(n)

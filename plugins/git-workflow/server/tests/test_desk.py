@@ -107,7 +107,7 @@ class RowContract(unittest.TestCase):
     def test_issues_report_their_own_total(self):
         got = fresh_desk().issues()
         self.assertEqual(got["total"], len(got["rows"]) + got["excluded_with_pr"]
-                         + got["excluded_taken"])
+                         + got["excluded_pending_release"] + got["excluded_taken"])
         self.assertFalse(got["truncated"])
 
     def test_a_truncated_issue_list_is_reported(self):
@@ -2353,6 +2353,72 @@ class IssueCrossCheck(unittest.TestCase):
         self.assertTrue(got["excluded_with_pr"] >= 2)
         self.assertFalse(any(r["cross"]["open_prs"] for r in got["rows"]))
 
+    def _free_issues(self, desk):
+        cited = {c["issue"] for r in desk.provider.data["rows"] for c in r.get("closes") or []}
+        return [i for i in desk.provider.data["issues"]
+                if i["n"] not in cited and not i.get("prs")]
+
+    def test_an_open_pr_outside_my_queue_takes_the_issue(self):
+        """teamset #116: open PR #117 by a deleted user says Fixes #116, and
+        neither the queue nor the Forgejo timeline knows it."""
+        desk = fresh_desk()
+        issue = self._free_issues(desk)[0]
+        desk.provider.data["pull_links"] = {"open": [
+            {"n": 9117, "base": "develop", "merge_commit": None,
+             "closes": [{"issue": issue["n"], "source": "body"}]}], "merged": []}
+        got = desk.issues()
+        self.assertNotIn(issue["n"], {r["n"] for r in got["rows"]})
+        moved = next(r for r in got["others"] if r["n"] == issue["n"])
+        self.assertEqual(moved["excluded"], "with_pr")
+        self.assertEqual(moved["cross"]["open_prs"], [9117])
+
+    def test_a_fix_merged_off_the_default_branch_waits_in_collaudo(self):
+        desk = fresh_desk()
+        waiting, released, on_default = self._free_issues(desk)[:3]
+        waiting["assignees"] = ["somebody-else"]
+
+        def merged(n, issue, base, **extra):
+            return dict({"n": n, "base": base, "merge_commit": None,
+                         "closes": [{"issue": issue["n"], "source": "body"}]}, **extra)
+
+        desk.provider.data["pull_links"] = {"open": [], "merged": [
+            merged(9410, waiting, "release"),
+            merged(9411, released, "release", released=True),
+            merged(9412, on_default, desk.default_branch())]}
+        got = desk.issues()
+        shown = {r["n"] for r in got["rows"]}
+        self.assertNotIn(waiting["n"], shown)
+        self.assertIn(released["n"], shown)
+        self.assertIn(on_default["n"], shown)
+        self.assertEqual(got["excluded_pending_release"], 1)
+        row = next(r for r in got["others"] if r["n"] == waiting["n"])
+        self.assertEqual(row["excluded"], "pending_release")
+        self.assertEqual(row["cross"]["note"], "in collaudo: PR #9410 mergiata su release")
+        self.assertNotIn(waiting["n"], [r["n"] for r in got["shortlist"]["rows"]])
+
+    def test_a_merge_already_on_the_default_branch_is_released(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.run(("git", "-c", "user.name=t", "-c", "user.email=t@t",
+                                       "-c", "init.defaultBranch=main") + args, cwd=tmp,
+                                      check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "on main")
+            on_main = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", on_main)
+            git("checkout", "-q", "-b", "develop")
+            git("commit", "-q", "--allow-empty", "-m", "on develop")
+            on_develop = git("rev-parse", "HEAD")
+            closes = [{"issue": 1, "source": "body"}]
+            links = {"merged": [
+                {"n": 1, "base": "develop", "merge_commit": on_main, "closes": closes},
+                {"n": 2, "base": "develop", "merge_commit": on_develop, "closes": closes},
+                {"n": 3, "base": "develop", "merge_commit": "0" * 40, "closes": closes},
+                {"n": 4, "base": "main", "merge_commit": on_develop, "closes": closes}]}
+            issuecheck.mark_released(tmp, links, "main")
+        self.assertEqual([pr.get("released") for pr in links["merged"]],
+                         [True, False, False, None])
+
     def test_only_what_is_free_or_mine_stays(self):
         desk = fresh_desk()
         me = desk.me
@@ -2392,6 +2458,24 @@ class IssueCrossCheck(unittest.TestCase):
             self.assertEqual(fj._open_prs_on(REPO, 21),
                              ([22, 35], [{"repo": "other/repo", "n": 50}]))
         got.assert_called_once_with("/repos/%s/issues/21/timeline" % REPO)
+
+    def test_forgejo_links_every_open_pr_and_the_merged_ones(self):
+        def pr(n, body, merged=False, base="develop"):
+            return {"number": n, "body": body, "merged": merged, "base": {"ref": base},
+                    "merge_commit_sha": "abc%d" % n if merged else None}
+        with mock.patch.dict(os.environ, {"FORGEJO_URL": "https://f", "FORGEJO_TOKEN": "t"}):
+            fj = forgejo_provider.ForgejoProvider()
+        closed = [pr(410, "Fixes #408", merged=True), pr(300, "Closes #3")]
+        with mock.patch.object(fj, "_get_all", return_value=[pr(117, "Fixes #116")]), \
+                mock.patch.object(fj, "_get", side_effect=[closed, []]) as page:
+            got = fj.pull_links(REPO)
+        self.assertEqual(got["open"], [{"n": 117, "base": "develop", "merge_commit": None,
+                                        "closes": [{"issue": 116, "source": "body"}]}])
+        self.assertEqual(got["merged"], [{"n": 410, "base": "develop", "merge_commit": "abc410",
+                                          "closes": [{"issue": 408, "source": "body"}]}])
+        page.assert_any_call("/repos/%s/pulls" % REPO, state="closed",
+                             sort="recentupdate", page=1, limit=forgejo_provider.PAGE)
+        self.assertEqual(page.call_count, fj.MERGED_PAGES)
 
     def test_the_desk_computes_the_shortlist_every_read(self):
         got = fresh_desk().issues()

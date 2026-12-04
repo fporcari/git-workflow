@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from .base import (Provider, REVIEW_STATES, brief_row, closes_from_body, decision_from, detail_row,
-                   issue_row, login, logins, measure_code, refs_from_body, review_row,
+                   issue_row, link_row, login, logins, measure_code, refs_from_body, review_row,
                    verification_result)
 
 STATE_MAP = {"REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": "COMMENTED"}
@@ -284,6 +284,21 @@ class ForgejoProvider(Provider):
             })
         rows.sort(key=lambda r: r["created"], reverse=True)
         return {"rows": rows, "total": len(rows), "truncated": False}
+
+    MERGED_PAGES = 2         # the 100 most recently updated closed PRs
+
+    def pull_links(self, repo):
+        def closed(page):
+            return self._get("/repos/%s/pulls" % repo, state="closed",
+                             sort="recentupdate", page=page, limit=PAGE) or []
+
+        # each closed page costs seconds on a large repository: read together
+        with ThreadPoolExecutor(max_workers=1 + self.MERGED_PAGES) as pool:
+            opened = pool.submit(self._get_all, "/repos/%s/pulls" % repo, state="open")
+            pages = list(pool.map(closed, range(1, self.MERGED_PAGES + 1)))
+            return {"open": [link_row(pr) for pr in opened.result()],
+                    "merged": [link_row(pr) for page in pages for pr in page
+                               if pr.get("merged")]}
 
     # ---- per-item reads (gw) -------------------------------------------
     #

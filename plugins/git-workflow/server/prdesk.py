@@ -304,17 +304,30 @@ class Desk:
         return {branch: gate for branch, gate in got if gate}
 
     def _relations(self, refresh=False):
-        """Who commented where, and every remote branch — neither needs the
-        queue, so both belong in the first wave."""
-        return self._timed(
-            "relations",
-            lambda: {"relations": self.provider.issue_relations(self.repo, self.me),
-                     "branches": self.provider.remote_branches(self.cwd, self.repo)},
-            refresh)
+        """Who commented where, every remote branch, and which PRs close
+        which issues — none needs the queue, so all belong in the first
+        wave."""
+        return self._timed("relations", self._load_relations, refresh)
+
+    def _load_relations(self):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            relations = pool.submit(self.provider.issue_relations, self.repo, self.me)
+            branches = pool.submit(self.provider.remote_branches, self.cwd, self.repo)
+            links = pool.submit(self.provider.pull_links, self.repo)
+            try:
+                links = links.result()
+            except Exception as exc:
+                # without them the desk is what it was before: the queue's PRs
+                links = {"open": [], "merged": [], "error": str(exc)[:200]}
+            default = self.default_branch()
+            issuecheck.mark_released(self.cwd if self.clone else None, links, default)
+            return {"relations": relations.result(), "branches": branches.result(),
+                    "links": links, "default": default}
 
     def _crosscheck(self, queue_rows, refresh=False):
         got = self._relations(refresh)
-        return issuecheck.collect(got["relations"], got["branches"], queue_rows)
+        return issuecheck.collect(got["relations"], got["branches"], queue_rows,
+                                  got.get("links"), got.get("default"))
 
     def prime(self, refresh=False):
         """Pay every cache miss CONCURRENTLY, in two waves.
@@ -524,30 +537,39 @@ class Desk:
         except Exception as exc:
             for row in rows:
                 row.setdefault("cross", {"branches": [], "open_prs": row.get("prs") or [],
+                                         "pending_release": [],
                                          "seen_by_me": None, "mine": None,
                                          "note": "cross-check non disponibile: %s"
                                                  % str(exc)[:80]})
             shortlist = None
         # the desk shows only what is still to take: an open PR citing the
-        # issue already carries it, and somebody else's assignment is theirs
+        # issue already carries it, a fix merged on a base that is not the
+        # default waits for the release that closes it, and somebody else's
+        # assignment is theirs
         with_pr = [row for row in rows if row["cross"]["open_prs"]]
+        pending = [row for row in rows if not row["cross"]["open_prs"]
+                   and row["cross"].get("pending_release")]
         taken = [row for row in rows if not row["cross"]["open_prs"]
+                 and not row["cross"].get("pending_release")
                  and row["assignees"] and self.me not in row["assignees"]]
-        gone = {row["n"] for row in with_pr + taken}
+        gone = {row["n"] for row in with_pr + pending + taken}
         rows = [row for row in rows if row["n"] not in gone]
         picked = {r["n"] for r in (shortlist or {}).get("rows", [])}
         for row in rows:
             row["in_shortlist"] = row["n"] in picked
         for row in with_pr:
             row["excluded"] = "with_pr"
+        for row in pending:
+            row["excluded"] = "pending_release"
         for row in taken:
             row["excluded"] = "taken"
         return {"rows": rows, "total": raw.get("total", len(rows)),
                 "excluded_with_pr": len(with_pr),
+                "excluded_pending_release": len(pending),
                 "excluded_taken": len(taken),
                 # out of the list, not out of the picture: the threads view
                 # pairs every open issue with the PR that closes it
-                "others": with_pr + taken,
+                "others": with_pr + pending + taken,
                 "truncated": raw.get("truncated", False),
                 "shortlist": shortlist,
                 "ranked": bool(shortlist and any(r.get("impact")
@@ -869,6 +891,8 @@ class ScopeDesk:
         return {"rows": rows, "others": others,
                 "total": sum(part["total"] for part in parts),
                 "excluded_with_pr": sum(part["excluded_with_pr"] for part in parts) + len(moved),
+                "excluded_pending_release": sum(part.get("excluded_pending_release", 0)
+                                                for part in parts),
                 "excluded_taken": sum(part["excluded_taken"] for part in parts),
                 "truncated": any(part["truncated"] for part in parts),
                 "shortlist": shortlist,
@@ -880,11 +904,17 @@ class ScopeDesk:
         by_lower = {d.repo.lower(): d.repo for d in self.desks}
         cited = {}
         for desk in self.desks:
-            for row in desk._raw_queue(False)["rows"]:
+            try:
+                every_open = desk._relations(False).get("links", {}).get("open") or []
+            except Exception:
+                every_open = []
+            for row in desk._raw_queue(False)["rows"] + every_open:
                 for item in row.get("closes") or []:
                     if (item.get("repo") or "").lower() in by_lower:
-                        cited.setdefault((item["repo"].lower(), item["issue"]), []).append(
-                            "%s #%s" % (self.labels[desk.repo], row["n"]))
+                        label = "%s #%s" % (self.labels[desk.repo], row["n"])
+                        found = cited.setdefault((item["repo"].lower(), item["issue"]), [])
+                        if label not in found:
+                            found.append(label)
         for row in issue_rows:
             for item in row.get("prs_elsewhere") or []:
                 other = by_lower.get(item["repo"].lower())
