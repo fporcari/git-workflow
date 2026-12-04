@@ -481,7 +481,7 @@ stands, on every read.
   `origin/<default>` in the clone: it waits for the release, never taken nor
   closed), *Di altri*.
 - **A chi tocca** — per person, the PRs and issues whose next move is theirs,
-  the user first and nobody last, each with a chase ready to copy.
+  the user first, nobody next and the issues in collaudo last, each with a chase ready to copy.
 
 A failed preparation is a banner with its reason and *Riprova*
 (`POST /api/prepare`), never "nothing to prepare".

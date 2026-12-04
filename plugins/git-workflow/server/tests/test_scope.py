@@ -224,6 +224,17 @@ class Threads(unittest.TestCase):
         self.assertEqual([g["id"] for g in got["groups"]][0], "me")
         self.assertEqual(got["people"]["rob"]["prs"], ["acme/acme-engine#2", "acme/acme-engine#3"])
 
+    def test_an_issue_in_collaudo_is_nobodys_move(self):
+        waiting = dict(self.issue(8, ENGINE, ["fp"]), excluded="pending_release",
+                       cross={"note": "in collaudo: PR #9 mergiata su develop"})
+        got = threads.build([], [waiting, self.issue(7, ENGINE, ["fp"])], "fp")
+        groups = {g["id"]: g for g in got["groups"]}
+        self.assertEqual([t["key"] for t in groups["me"]["threads"]], ["acme/acme-engine#7"])
+        self.assertEqual([(t["key"], t["move"]) for t in groups["release"]["threads"]],
+                         [("acme/acme-engine#8", "in collaudo: PR #9 mergiata su develop")])
+        self.assertIsNone(groups["release"]["who"])
+        self.assertEqual([g["id"] for g in got["groups"]], ["me", "release"])
+
     def test_the_cached_rows_are_never_mutated(self):
         closes = [{"issue": 5, "assignees": None}]
         pr = {"repo": ENGINE, "n": 1, "closes": closes}
