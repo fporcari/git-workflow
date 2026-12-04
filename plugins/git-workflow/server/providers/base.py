@@ -186,6 +186,15 @@ class Provider:
         has to read. `complete` is False when a page cap cut them short."""
         return {"commented": [], "assigned": [], "complete": True}
 
+    def pull_links(self, repo):
+        """Which PRs close which issues, beyond the user's own queue:
+        {"open": [link], "merged": [link]}, a link being
+        {n, base, merge_commit, closes [{issue, repo?}]}. `open` is every
+        open PR of the repository, `merged` the recently updated merged ones
+        — a repository that merges on a branch other than the default keeps
+        the issue open until the release, and only these say why."""
+        return {"open": [], "merged": []}
+
     # ---- per-item reads, the gw CLI's verbs ---------------------------
 
     def pulls(self, repo, state="open"):
@@ -327,6 +336,14 @@ def detail_row(pr, reviews, merge, closes):
         "closes": closes,
         "comments": (pr.get("comments") or 0) + (pr.get("review_comments") or 0),
     })
+
+
+def link_row(pr):
+    """A PR as pull_links() reports it, from the REST shape GitHub and
+    Forgejo share."""
+    return {"n": pr["number"], "base": (pr.get("base") or {}).get("ref"),
+            "merge_commit": pr.get("merge_commit_sha"),
+            "closes": closes_from_body(pr.get("body"))}
 
 
 def issue_row(issue, comments):

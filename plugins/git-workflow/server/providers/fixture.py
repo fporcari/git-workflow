@@ -112,6 +112,10 @@ class FixtureProvider(Provider):
         return self._d(repo).get("issue_relations") or {
             "commented": [], "assigned": [], "complete": True}
 
+    def pull_links(self, repo):
+        self._sleep()
+        return self._d(repo).get("pull_links") or {"open": [], "merged": []}
+
     # ---- per-item reads (gw): recorded under pr_details / issue_details /
     # diffs / api, keyed by number or endpoint; a PR without a recorded
     # detail is synthesized from its queue row so every fixture serves gw.

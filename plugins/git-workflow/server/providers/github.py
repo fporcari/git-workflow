@@ -32,8 +32,8 @@ from urllib.parse import quote
 
 import gate as gatelib
 
-from .base import (Provider, REVIEW_STATES, brief_row, detail_row, issue_row, logins, measure_code,
-                   review_row,
+from .base import (Provider, REVIEW_STATES, brief_row, detail_row, issue_row, link_row, logins,
+                   measure_code, review_row,
                    verification_result)
 
 GQL = Path(__file__).resolve().parents[1] / "gql"
@@ -312,6 +312,19 @@ class GitHubProvider(Provider):
             })
         rows.sort(key=lambda r: r["created"], reverse=True)
         return {"rows": rows, "total": total, "truncated": more}
+
+    def pull_links(self, repo):
+        """Body keywords on both lists: closedByPullRequestsReferences is
+        already on every issue row for the open PRs, and a merge on a
+        non-default base links nothing."""
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            opened = pool.submit(self._rest, "repos/%s/pulls?state=open&per_page=100" % repo,
+                                 paginate=True)
+            closed = pool.submit(self._rest, "repos/%s/pulls?state=closed&per_page=100"
+                                 "&sort=updated&direction=desc" % repo)
+            return {"open": [link_row(pr) for pr in opened.result()],
+                    "merged": [link_row(pr) for pr in closed.result() or []
+                               if pr.get("merged_at")]}
 
     # ---- per-item reads (gw) -------------------------------------------
     #

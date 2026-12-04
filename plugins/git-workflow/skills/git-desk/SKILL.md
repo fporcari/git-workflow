@@ -475,7 +475,11 @@ stands, on every read.
 - **Issue** — *Da chiudere* (the analysis names, in `fixed_by`, the merged PR
   that already fixed it: closed with a comment naming it), *Per Claude*
   (EASY, SINGLE-PHASE, nobody's, nothing to decide: issue-loop on the row),
-  then *Da prendere*, *Shortlist*, *Unassigned*, *Con PR*, *Di altri*.
+  then *Da prendere*, *Shortlist*, *Unassigned*, *Con PR* (an open PR of
+  anybody closes or cites it), *In collaudo* (a merged PR closes it on a base
+  that is not the default branch, and its merge commit is not on
+  `origin/<default>` in the clone: it waits for the release, never taken nor
+  closed), *Di altri*.
 - **A chi tocca** — per person, the PRs and issues whose next move is theirs,
   the user first and nobody last, each with a chase ready to copy.
 

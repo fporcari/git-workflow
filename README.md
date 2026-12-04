@@ -205,7 +205,7 @@ the desk, not doubled. Nothing is posted, pushed or assigned.
 
 | skill | what it does |
 |---|---|
-| **`git-desk`** | The detached desk server (default port 8399, a free one when that is taken) and its page. *Pull request*: Da vedere (every PR whose next move is yours: pick and ▶ pr-loop), In attesa, Tutte, Chase — your own PRs are merged, fixed or answered, never approved. *Issue*: Da chiudere (already fixed by a merged PR), Per Claude (easy, single-phase, nobody's), Da prendere, Shortlist and the rest. *A chi tocca*: per person, the PRs and issues whose next move is theirs, with the chase to paste. It only triages at boot, and says so in small at the bottom; the launching chat stays attached by default and executes every click — reviews and closings only there, with the command echoed. The skill also defines the JSON/job contract. |
+| **`git-desk`** | The detached desk server (default port 8399, a free one when that is taken) and its page. *Pull request*: Da vedere (every PR whose next move is yours: pick and ▶ pr-loop), In attesa, Tutte, Chase — your own PRs are merged, fixed or answered, never approved. *Issue*: Da chiudere (already fixed by a merged PR), Per Claude (easy, single-phase, nobody's), Da prendere, Shortlist and the rest; an issue an open PR closes sits in Con PR, one a merged PR closes on a base that is not the default branch in In collaudo, out of both lists above. *A chi tocca*: per person, the PRs and issues whose next move is theirs, with the chase to paste. It only triages at boot, and says so in small at the bottom; the launching chat stays attached by default and executes every click — reviews and closings only there, with the command echoed. The skill also defines the JSON/job contract. |
 
 `plugins/git-workflow/server/` is the code under it: a zero-dependency
 Python stdlib server that reads the provider, prepares the analyses the desk
@@ -400,6 +400,20 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## In collaudo — 0.73.0
+
+teamset merges its PRs on `develop`, reopens the issue and closes it only
+when the change reaches `master`, the default branch: the desk listed those
+issues as free. It now also reads every open PR of the repository and the
+100 most recently updated merged ones, once per cache round in the
+cross-check, and takes their `Fixes/Closes/Resolves #n`. An issue an open PR
+closes goes to *Con PR* even when the PR does not involve you (teamset #116,
+whose PR is by a deleted user); one closed by a merged PR whose base is not
+the default branch goes to the new *In collaudo* view, out of Da prendere,
+Shortlist, Unassigned, Per Claude and Da chiudere. Where the clone has the
+merge commit and it is already on `origin/<default>`, the change is released
+and the issue comes back.
 
 ## ↗ leads to the loop's own chat — 0.72.1
 
