@@ -1234,8 +1234,8 @@ function renderChase(){
 
 /* ---------- A chi tocca: every issue with the PR that closes it, by person ---------- */
 const GROUP_LABEL=g=>g.id==="me"?"Tocca a te":g.id==="untriaged"?"PR senza verdetto"
-  :g.id==="nobody"?"Di nessuno":`Tocca a ${g.id}`;
-const GROUP_HINT=g=>g.id==="untriaged"?"↻ pr-triage dà loro un verdetto":g.id==="nobody"?"senza assignee né mossa di qualcuno":"";
+  :g.id==="nobody"?"Di nessuno":g.id==="release"?"In collaudo":`Tocca a ${g.id}`;
+const GROUP_HINT=g=>g.id==="untriaged"?"↻ pr-triage dà loro un verdetto":g.id==="nobody"?"senza assignee né mossa di qualcuno":g.id==="release"?"fix mergiato fuori dal branch di default: le chiude il rilascio":"";
 const refName=ref=>{const i=ref.lastIndexOf("#"),repo=ref.slice(0,i);
   return (multi||repo!==scope.name?(labels[repo]||repo)+" ":"")+ref.slice(i);};
 function threadRepos(t){return [t.issue&&t.issue.repo].concat(t.prs.map(p=>p.repo)).filter(Boolean);}
@@ -1284,7 +1284,7 @@ function renderThreads(){
   if(!loaded){wrap.innerHTML=`<div class="empty"><b>Carico…</b></div>`;return;}
   const people=Object.entries(threads.people||{});
   const strip=people.length?`<div class="people">${people.map(([id,p])=>{
-      const name=id==="me"?"Tu":id==="nobody"?"Nessuno":id==="untriaged"?"Senza verdetto":id;
+      const name=id==="me"?"Tu":id==="nobody"?"Nessuno":id==="untriaged"?"Senza verdetto":id==="release"?"In collaudo":id;
       const bits=[p.prs.length?`${p.prs.length} PR`:"",p.issues.length?`${p.issues.length} issue senza PR`:""].filter(Boolean).join(", ");
       return `<button class="person${id==="me"?" me":""}${personFilter===id?" on":""}" data-person="${esc(id)}">
         <span><strong>${esc(name)}</strong><em>${p.threads}</em></span><small>${esc(bits||"—")}</small></button>`;}).join("")}</div>`:"";

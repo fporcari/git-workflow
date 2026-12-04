@@ -15,7 +15,7 @@ A thread: {"key", "issue": row|None, "prs": [pr], "cites": [ref],
 "owner/repo#n".
 """
 
-MINE, NOBODY, UNTRIAGED = "me", "nobody", "untriaged"
+MINE, NOBODY, UNTRIAGED, RELEASE = "me", "nobody", "untriaged", "release"
 ISSUE_FIELDS = ("repo", "n", "title", "type", "author", "assignees", "labels",
                 "created", "updated", "url", "comments", "excluded")
 PR_FIELDS = ("repo", "n", "title", "author", "assignees", "state", "todo", "waiting_on",
@@ -64,6 +64,9 @@ def _pr_move(pr, me):
 
 
 def _issue_move(issue, me):
+    if issue.get("excluded") == "pending_release":
+        # fixed and merged, closed only by the release: nobody's move here
+        return RELEASE, (issue.get("cross") or {}).get("note") or "in collaudo"
     owners = issue.get("assignees") or []
     if me in owners:
         return MINE, "iniziala"
@@ -144,13 +147,13 @@ def build(prs, issues, me):
             mark["issues"].append(thread["key"])
 
     def order(gid):
-        rank = {MINE: 0, UNTRIAGED: 3, NOBODY: 2}.get(gid, 1)
+        rank = {MINE: 0, NOBODY: 2, UNTRIAGED: 3, RELEASE: 4}.get(gid, 1)
         return rank, -people[gid]["threads"], gid
 
     groups = []
     for gid in sorted(people, key=order):
         members = [t for t in threads if t["group"] == gid]
         members.sort(key=lambda t: ((t["issue"] or t["prs"][0]).get("created") or ""), reverse=True)
-        groups.append({"id": gid, "who": None if gid in (MINE, NOBODY, UNTRIAGED) else gid,
+        groups.append({"id": gid, "who": None if gid in (MINE, NOBODY, UNTRIAGED, RELEASE) else gid,
                        "threads": members})
     return {"groups": groups, "people": people, "total": len(threads)}

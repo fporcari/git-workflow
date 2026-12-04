@@ -205,7 +205,7 @@ the desk, not doubled. Nothing is posted, pushed or assigned.
 
 | skill | what it does |
 |---|---|
-| **`git-desk`** | The detached desk server (default port 8399, a free one when that is taken) and its page. *Pull request*: Da vedere (every PR whose next move is yours: pick and ▶ pr-loop), In attesa, Tutte, Chase — your own PRs are merged, fixed or answered, never approved. *Issue*: Da chiudere (already fixed by a merged PR), Per Claude (easy, single-phase, nobody's), Da prendere, Shortlist and the rest; an issue an open PR closes sits in Con PR, one a merged PR closes on a base that is not the default branch in In collaudo, out of both lists above. *A chi tocca*: per person, the PRs and issues whose next move is theirs, with the chase to paste. It only triages at boot, and says so in small at the bottom; the launching chat stays attached by default and executes every click — reviews and closings only there, with the command echoed. The skill also defines the JSON/job contract. |
+| **`git-desk`** | The detached desk server (default port 8399, a free one when that is taken) and its page. *Pull request*: Da vedere (every PR whose next move is yours: pick and ▶ pr-loop), In attesa, Tutte, Chase — your own PRs are merged, fixed or answered, never approved. *Issue*: Da chiudere (already fixed by a merged PR), Per Claude (easy, single-phase, nobody's), Da prendere, Shortlist and the rest; an issue an open PR closes sits in Con PR, one a merged PR closes on a base that is not the default branch in In collaudo, out of both lists above. *A chi tocca*: per person, the PRs and issues whose next move is theirs, with the chase to paste, and last the issues in collaudo, nobody's until the release. It only triages at boot, and says so in small at the bottom; the launching chat stays attached by default and executes every click — reviews and closings only there, with the command echoed. The skill also defines the JSON/job contract. |
 
 `plugins/git-workflow/server/` is the code under it: a zero-dependency
 Python stdlib server that reads the provider, prepares the analyses the desk
@@ -400,6 +400,13 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## A chi tocca knows what waits for the release — 0.73.1
+
+An issue in collaudo is assigned to whoever fixed it, so *A chi tocca* still
+put it under *Tocca a te* with "iniziala". It now sits in a group of its own,
+*In collaudo*, last, its move the PR that fixed it and the base it was merged
+on: nobody's move until the release closes it.
 
 ## In collaudo — 0.73.0
 
