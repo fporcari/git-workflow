@@ -12,7 +12,8 @@ PRs — somebody else's PR whose review is asked of the user:
 An analysis that failed puts the row among the doubts with the reason.
 
 Issues — the open issues nobody holds and no PR carries:
-  close     Da chiudere: the analysis found the fix already merged
+  close     Da chiudere: a PR closing it is merged on the default branch,
+            or the analysis found the fix already merged
   claude    Per Claude: EASY, SINGLE-PHASE, unassigned, nothing to decide
   decide    everything else the analysis read
 """
@@ -262,7 +263,11 @@ def issue_section(issues, state):
         marks = {key: value for key, value in (
             ("loop", working.get(row["n"])), ("sending", sending.get(row["n"])),
             ("sent", row["n"] in closed)) if value}
-        if issue_analyzed(row):
+        merged = (row.get("cross") or {}).get("fixed_on_default")
+        if merged:
+            steps["close"].append(_issue_card(
+                row, fixed_by=merged[0], body=closing_note(merged[0]), **marks))
+        elif issue_analyzed(row):
             if record.get("fixed_by"):
                 steps["close"].append(_issue_card(
                     row, fixed_by=record["fixed_by"], body=closing_note(record["fixed_by"]),

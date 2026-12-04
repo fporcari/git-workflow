@@ -272,6 +272,28 @@ class Issues(unittest.TestCase):
         self.assertEqual(steps(issue)["close"], [])
         self.assertNotIn(fixed, [card["n"] for card in issue["pending"]])
 
+    def test_a_pr_merged_on_the_default_branch_closes_without_a_reading(self):
+        fixed, elsewhere = self.shortlist[:2]
+        default = self.desk.default_branch()
+        for issue in self.desk.provider.data["issues"]:
+            if issue["n"] == fixed:
+                issue["merged_prs"] = [{"n": 1836, "base": default}]
+            if issue["n"] == elsewhere:
+                issue["merged_prs"] = [{"n": 1837, "base": "release"}]
+        cache.clear(REPO)
+        issue = self.desk.stances()["issue"]
+        self.assertEqual(steps(issue)["close"], [fixed])
+        close = issue["steps"][0]["rows"][0]
+        self.assertEqual((close["fixed_by"], close["body"]),
+                         (1836, "Fixed by #1836, already merged."))
+        self.assertNotIn(fixed, [card["n"] for card in issue["pending"]])
+        row = next(r for r in self.desk.issues()["rows"] if r["n"] == fixed)
+        self.assertEqual(row["cross"]["open_prs"], [])
+        self.assertEqual(row["cross"]["note"], "da chiudere: PR #1836 gi\u00e0 mergiata")
+        thread = next(t for g in self.desk.snapshot()["threads"]["groups"] for t in g["threads"]
+                      if t["issue"] and t["issue"]["n"] == fixed)
+        self.assertEqual(thread["move"], row["cross"]["note"])
+
     def test_a_reading_the_issue_moved_past_is_not_used(self):
         n = self.shortlist[0]
         analyze_issue(n)

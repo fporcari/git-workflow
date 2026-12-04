@@ -83,13 +83,15 @@ def collect(relations, branches, queue_rows, links=None, default=None):
             "assigned_to_me": sorted(relations.get("assigned") or []),
             "branches": list(branches or []),
             "open_prs": open_prs,
-            "pending_release": pending}
+            "pending_release": pending,
+            "default": default}
 
 
 def annotate(issue_rows, check):
     """Attach the cross-check to every issue row, and say what it means."""
     commented = set(check["commented"])
     assigned = set(check["assigned_to_me"])
+    default = check.get("default")
     for row in issue_rows:
         n = row["n"]
         refs = branches_for(n, check["branches"])
@@ -99,6 +101,10 @@ def annotate(issue_rows, check):
             "branches": refs,
             "open_prs": prs,
             "pending_release": (check.get("pending_release") or {}).get(str(n)) or [],
+            # merged on the default branch and still open: the close keyword
+            # came after the merge, or the merge did not fire it
+            "fixed_on_default": sorted({pr["n"] for pr in row.get("merged_prs") or []
+                                        if default and pr.get("base") == default}),
             "seen_by_me": n in commented,
             "mine": n in assigned,
         }
@@ -109,6 +115,9 @@ def annotate(issue_rows, check):
 def _note(row, refs, prs):
     if prs:
         return "PR aperta: %s" % " ".join("#%s" % p for p in prs)
+    if row["cross"]["fixed_on_default"]:
+        return "da chiudere: %s" % ", ".join(
+            "PR #%s gi\u00e0 mergiata" % n for n in row["cross"]["fixed_on_default"])
     if row["cross"]["pending_release"]:
         return "in collaudo: %s" % ", ".join(
             "PR #%s mergiata su %s" % (pr["n"], pr["base"])
@@ -135,6 +144,7 @@ def shortlist(issue_rows, limit=10):
              if not r["assignees"]
              and not r["cross"]["open_prs"]
              and not r["cross"].get("pending_release")
+             and not r["cross"].get("fixed_on_default")
              and not r["cross"]["seen_by_me"]]
     fresh.sort(key=lambda r: r.get("created") or "", reverse=True)
     fresh = fresh[:limit]

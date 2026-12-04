@@ -472,16 +472,18 @@ stands, on every read.
   hides it until tomorrow. Then *In attesa*, *Tutte* and *Chase*. Reviews
   and closings are public: they leave only through the attached chat, with
   the command in view. The merge always stays with the author.
-- **Issue** — *Da chiudere* (the analysis names, in `fixed_by`, the merged PR
-  that already fixed it: closed with a comment naming it), *Per Claude*
+- **Issue** — *Da chiudere* (a PR merged on the default branch closes it, or
+  the analysis names, in `fixed_by`, the merged PR that already fixed it:
+  closed with a comment naming it), *Per Claude*
   (EASY, SINGLE-PHASE, nobody's, nothing to decide: issue-loop on the row),
   then *Da prendere*, *Shortlist*, *Unassigned*, *Con PR* (an open PR of
   anybody closes or cites it), *In collaudo* (a merged PR closes it on a base
   that is not the default branch, and its merge commit is not on
   `origin/<default>` in the clone: it waits for the release, never taken nor
   closed), *Di altri*.
-- **A chi tocca** — per person, the PRs and issues whose next move is theirs,
-  the user first, nobody next and the issues in collaudo last, each with a chase ready to copy.
+- **A chi tocca** — per person, the PRs and issues whose next move is theirs
+  (an issue a PR carries shows only as that PR's "chiude #n" line), the user
+  first, nobody next and the issues in collaudo last, each with a chase ready to copy.
 
 A failed preparation is a banner with its reason and *Riprova*
 (`POST /api/prepare`), never "nothing to prepare".
