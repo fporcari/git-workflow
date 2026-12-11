@@ -83,7 +83,7 @@ covers; ask only what is missing, in one question:
 - **Help docs** — where they live and how they are synced.
 - **Live site** — the URL, and whether it is behind a login.
 - **Tester page** — the existing one (runtime.md, *Tester page*); never a new
-  one when one exists.
+  one when one exists. With none, `project-desk collaudo` makes it first.
 
 Then offer to write the answers into the repository's CLAUDE.md as a
 `## Shipping` section, one line each. It is his file: only on his yes, as a

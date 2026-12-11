@@ -255,6 +255,22 @@ class Packaging(unittest.TestCase):
         self.assertIn("this chat stops watching the page", skill)
         self.assertIn("the coordinator stops watching", runtime)
 
+    def test_the_project_desk_templates_stay_project_neutral(self):
+        """A string of one project left in a template reaches every other
+        project at its next republish; and a page of issue bodies or a
+        second testers' page is never published unasked."""
+        skill = PLUGIN / "skills" / "project-desk"
+        for name in ("regia.html", "collaudo.html"):
+            text = (skill / "assets" / name).read_text().lower()
+            for word in ("demetra", "softwell", "teamset", "genro"):
+                self.assertNotIn(word, text, "%s in %s" % (word, name))
+        text = " ".join((skill / "SKILL.md").read_text().split())
+        self.assertIn("publish on his go-ahead", text)
+        self.assertIn("never a second one", text)
+        self.assertIn("sharing it with the testers is his step", text)
+        for script in ("collect.py", "check.py"):
+            self.assertIn("scripts/%s" % script, text, script)
+
     def test_the_wide_bug_mode_states_its_gate(self):
         """One go-ahead over many PRs is safe only because a bug rarely
         carries a decision — so the mode must exclude the ones that do, out

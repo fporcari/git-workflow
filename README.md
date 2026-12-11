@@ -1,7 +1,7 @@
 # git-workflow
 
 A plugin for Claude Code and Codex for working a repository's pull requests
-and issues as a queue: twelve shared skills and a local dashboard server with no
+and issues as a queue: thirteen shared skills and a local dashboard server with no
 dependencies outside the Python standard library.
 
 The shape of the whole thing is one idea: **fetch paints facts; an explicit
@@ -207,6 +207,14 @@ the desk, not doubled. Nothing is posted, pushed or assigned.
 |---|---|
 | **`git-desk`** | The detached desk server (default port 8399, a free one when that is taken) and its page. *Pull request*: Da vedere (every PR whose next move is yours: pick and ▶ pr-loop), In attesa, Tutte, Chase — your own PRs are merged, fixed or answered, never approved. *Issue*: Da chiudere (already fixed by a merged PR: a PR merged on the default branch that closes it, or the analysis' `fixed_by`), Per Claude (easy, single-phase, nobody's), Da prendere, Shortlist and the rest; an issue an open PR closes sits in Con PR, one a merged PR closes on a base that is not the default branch in In collaudo, out of both lists above. *A chi tocca*: per person, the PRs and issues whose next move is theirs (an issue a PR carries shows only as that PR's "chiude #n" line), with the chase to paste, and last the issues in collaudo, nobody's until the release. It only triages at boot, and says so in small at the bottom; the launching chat stays attached by default and executes every click — reviews and closings only there, with the command echoed. The skill also defines the JSON/job contract. |
 
+### The project desk
+
+Claude Code only: both pages are Claude artifacts.
+
+| skill | what it does |
+|---|---|
+| **`project-desk`** | Two linked pages per repository, from templates shared by every project. The *Regia*, for whoever directs it: what is open and who must move, the questions waiting on the client, the issues picked for the next release (aligned to the forge's open milestone) and the release train, the testing round, the delivery history, shared documents, and a chat that drafts issues to confirm. The *Collaudo* page, for the testers: the entries to try at each round with their ticks, and a form for observations and messages. `collaudo` creates the testers' page or opens a round from the entries marked ready in the Regia; `rientro` copies the testers' answers back. A project is one `regia.json` (labels, how it ships, client, bucket) and an optional `project.py` for its own sources, kept outside the repository. |
+
 `plugins/git-workflow/server/` is the code under it: a zero-dependency
 Python stdlib server that reads the provider, prepares the analyses the desk
 owes, computes where every row stands (`stances.py`) and serves one page.
@@ -400,6 +408,19 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## A desk for the project — 0.74.0
+
+`project-desk` is the thirteenth skill: a project page and a testers' page
+per repository, published as Claude artifacts from two templates the skill
+carries. A script reads the forge through `gw` into the snapshot the first
+page shows; a second one opens either page offline in headless Chrome and
+reports what every tab renders, so a configuration mistake shows before the
+publish. How a project ships is configuration, not code: the `release`
+skill's branches by default, or every merge on the default branch for a
+repository that works on `develop`. The tester page of `release-cluster` is
+made here when the trial has none; the keeper and the status flips stay
+where they were.
 
 ## A merged PR is not an open one — 0.73.2
 

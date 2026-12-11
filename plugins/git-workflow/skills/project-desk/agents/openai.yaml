@@ -1,0 +1,5 @@
+---
+interface:
+  display_name: "Project desk"
+  short_description: "Build or refresh a repository's project page and its testers' page."
+  default_prompt: "Use $project-desk to refresh this repository's project page."

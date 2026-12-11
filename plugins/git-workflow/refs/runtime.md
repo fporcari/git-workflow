@@ -285,7 +285,9 @@ branch. The invocation is the user's request for the lanes the plan approved.
 ## Tester page
 
 The page the tester reads is the one that already exists for the trial
-(the collaudo page); never publish a second one.
+(the collaudo page); never publish a second one. A trial with none gets it
+from `project-desk collaudo`, with its data store and its link to the
+project's Regia, on the user's go-ahead.
 
 - Claude Code: the existing Artifact. Each item's status and note go through
   its data store (`ArtifactData`, a deferred tool), so the page changes
