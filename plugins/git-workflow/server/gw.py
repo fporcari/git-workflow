@@ -18,19 +18,25 @@ on any repository the user works in.
     gw issue view <n>
     gw collaborators             logins a review can be requested from
     gw label list                every label with its description
+    gw milestone list [--state open|closed|all]
+    gw milestone view <title>    the milestone with its open issues and PRs
     gw cleanup [--issues | --pulls] [N]...
                                  what is already resolved, and the label facts
     gw api <endpoint> [-X METHOD] [-f key=value]... [-F key=json]...
 
     gw issue create --title T (--body-file F | --body B) [--label L]... [--assignee L]...
     gw issue edit <n> [--add-assignee L]... [--add-label L]... [--remove-label L]...
+                  [--milestone TITLE]
     gw issue comment <n> (--body-file F | --body B)
     gw issue close <n> (--body-file F | --body B)
     gw label ensure <name> [--color HEX] [--description D]
+    gw milestone ensure <title> [--description D]
+    gw milestone close <title> [--rename NEW [--carry]]
     gw pr create --title T (--body-file F | --body B) --head BRANCH [--base BRANCH]
                  [--draft] [--label L]... [--assignee L]... [--reviewer L]...
+                 [--milestone TITLE]
     gw pr edit <n> [--add-assignee L]... [--add-label L]... [--remove-label L]...
-               [--add-reviewer L]...
+               [--add-reviewer L]... [--milestone TITLE]
     gw pr close <n> (--body-file F | --body B) [--theirs]
     gw pr comment <n> (--body-file F | --body B)
     gw pr merge <n> [--squash] [--delete-branch]
@@ -62,6 +68,12 @@ runs in as fetched: fetch first.
 `gw pr close` closes a pull request unmerged, with the comment that says
 why. It refuses a PR that is not open, an empty comment, and somebody
 else's PR unless `--theirs` says the user decided that too.
+
+A milestone is named by its title and must be open. `gw milestone close`
+refuses while it still holds open issues or PRs and lists them: what did not
+ship is never dropped by a closing. `--rename` gives it the name of the
+release it became, and with `--carry` what is still open moves to a new
+milestone that takes the old title, so the next release starts from it.
 
 `@me` as a login is the authenticated user. A reviewer must be a collaborator
 of the repo: the services drop a request to anybody else without an error.
@@ -159,6 +171,13 @@ def _check_collaborators(p, repo, who):
                            % (repo, ", ".join(unknown)))
 
 
+def _milestone(p, repo, title):
+    found = [m for m in p.milestones(repo, "open") if m["title"] == title]
+    if not found:
+        raise RuntimeError("no open milestone titled %r in %s" % (title, repo))
+    return found[0]
+
+
 def _apply(p, repo, n, args, pull, check=True):
     who = _logins(p, getattr(args, "assignee", None) or getattr(args, "add_assignee", None))
     if who:
@@ -168,6 +187,8 @@ def _apply(p, repo, n, args, pull, check=True):
         p.add_labels(repo, n, labels)
     for name in getattr(args, "remove_label", None) or []:
         p.remove_label(repo, n, name)
+    if getattr(args, "milestone", None):
+        p.set_milestone(repo, n, _milestone(p, repo, args.milestone)["id"])
     reviewers = _logins(p, getattr(args, "reviewer", None) or getattr(args, "add_reviewer", None))
     if reviewers:
         if check:
@@ -285,6 +306,44 @@ def cmd_label_list(p, repo, args):
     _out(p.labels(repo))
 
 
+def cmd_milestone_list(p, repo, args):
+    _out(p.milestones(repo, args.state))
+
+
+def cmd_milestone_view(p, repo, args):
+    milestone = _milestone(p, repo, args.title)
+    items = p.milestone_items(repo, milestone)
+    briefs = {row["n"]: row for row in p.pulls(repo, "open")}
+    _out(dict(milestone, issues=items["issues"],
+              pulls=[briefs.get(row["n"]) or row for row in items["pulls"]]))
+
+
+def cmd_milestone_ensure(p, repo, args):
+    found = [m for m in p.milestones(repo, "open") if m["title"] == args.title]
+    made = found[0] if found else p.milestone_create(repo, args.title, args.description)
+    _out(dict(made, created=not found))
+
+
+def cmd_milestone_close(p, repo, args):
+    milestone = _milestone(p, repo, args.title)
+    items = p.milestone_items(repo, milestone)
+    left = [row["n"] for row in items["issues"] + items["pulls"]]
+    if args.carry and not args.rename:
+        raise RuntimeError("--carry needs --rename: the new milestone takes the old title")
+    if left and not args.carry:
+        raise RuntimeError("milestone %r still holds open items: %s — close them, move "
+                           "them, or carry them over (--rename NEW --carry)"
+                           % (args.title, ", ".join("#%s" % n for n in left)))
+    carried = None
+    if left:
+        p.milestone_update(repo, milestone["id"], title=args.rename)
+        carried = p.milestone_create(repo, args.title, milestone["description"])
+        for n in left:
+            p.set_milestone(repo, n, carried["id"])
+    closed = p.milestone_update(repo, milestone["id"], title=args.rename, state="closed")
+    _out(dict(closed, carried={"milestone": carried, "items": left} if carried else None))
+
+
 def cmd_cleanup(p, repo, args):
     only = "issues" if args.issues else "pulls" if args.pulls else None
     _out(cleanup.collect(p, repo, cwd=None if args.repo else str(Path.cwd()),
@@ -379,12 +438,14 @@ def build_parser():
     pcreate.add_argument("--label", action="append", metavar="NAME")
     pcreate.add_argument("--assignee", action="append", metavar="LOGIN")
     pcreate.add_argument("--reviewer", action="append", metavar="LOGIN")
+    pcreate.add_argument("--milestone", metavar="TITLE")
     pcreate.set_defaults(run=cmd_pr_create)
     pedit = pr.add_parser("edit", help="add assignees, labels, reviewers; never the body")
     pedit.add_argument("n", type=int)
     pedit.add_argument("--add-assignee", action="append", metavar="LOGIN")
     pedit.add_argument("--add-label", action="append", metavar="NAME")
     pedit.add_argument("--remove-label", action="append", metavar="NAME")
+    pedit.add_argument("--milestone", metavar="TITLE")
     pedit.add_argument("--add-reviewer", action="append", metavar="LOGIN")
     pedit.set_defaults(run=cmd_pr_edit)
     pcomment = pr.add_parser("comment")
@@ -442,6 +503,7 @@ def build_parser():
     iedit.add_argument("--add-assignee", action="append", metavar="LOGIN")
     iedit.add_argument("--add-label", action="append", metavar="NAME")
     iedit.add_argument("--remove-label", action="append", metavar="NAME")
+    iedit.add_argument("--milestone", metavar="TITLE")
     iedit.set_defaults(run=cmd_issue_edit)
     icomment = issue.add_parser("comment")
     icomment.add_argument("n", type=int)
@@ -456,6 +518,24 @@ def build_parser():
     ensure.set_defaults(run=cmd_label_ensure)
 
     label.add_parser("list").set_defaults(run=cmd_label_list)
+
+    milestone = sub.add_parser("milestone").add_subparsers(dest="sub", required=True)
+    mlist = milestone.add_parser("list")
+    mlist.add_argument("--state", default="open", choices=("open", "closed", "all"))
+    mlist.set_defaults(run=cmd_milestone_list)
+    mview = milestone.add_parser("view", help="the open milestone with its open issues and PRs")
+    mview.add_argument("title")
+    mview.set_defaults(run=cmd_milestone_view)
+    mensure = milestone.add_parser("ensure", help="create the milestone unless an open one has the title")
+    mensure.add_argument("title")
+    mensure.add_argument("--description", default="")
+    mensure.set_defaults(run=cmd_milestone_ensure)
+    mclose = milestone.add_parser("close", help="close it once nothing open is left in it")
+    mclose.add_argument("title")
+    mclose.add_argument("--rename", metavar="NEW")
+    mclose.add_argument("--carry", action="store_true",
+                        help="move what is still open to a new milestone with the old title")
+    mclose.set_defaults(run=cmd_milestone_close)
 
     sub.add_parser("collaborators").set_defaults(run=cmd_collaborators)
 

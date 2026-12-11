@@ -256,6 +256,29 @@ class Provider:
         carry, the organization's included where the service has them."""
         raise NotImplementedError
 
+    def milestones(self, repo, state="open"):
+        """[{id, title, description, state, open, closed, due}], the one due
+        first on top, then the oldest. `id` is what the service addresses it
+        by: GitHub's number, Forgejo's id."""
+        raise NotImplementedError
+
+    def milestone_items(self, repo, milestone):
+        """The open items of a milestone row: {"issues": [{n, title}],
+        "pulls": [{n, title}]}."""
+        raise NotImplementedError
+
+    def milestone_create(self, repo, title, description):
+        """The new milestone's row."""
+        raise NotImplementedError
+
+    def milestone_update(self, repo, milestone_id, title=None, state=None):
+        """Rename and/or close (`state` "closed") a milestone; its row."""
+        raise NotImplementedError
+
+    def set_milestone(self, repo, n, milestone_id):
+        """Put issue or pull request `n` in a milestone; None takes it out."""
+        raise NotImplementedError
+
     def add_reviewers(self, repo, n, who):
         raise NotImplementedError
 
@@ -314,6 +337,21 @@ def review_row(review, state):
             "on": (review.get("submitted_at") or "")[:10],
             "commit": review.get("commit_id"),
             "has_text": bool((review.get("body") or "").strip())}
+
+
+def milestone_row(milestone, key):
+    """A milestone in the REST shape GitHub and Forgejo share; `key` is the
+    field the service addresses it by."""
+    return {"id": milestone[key], "title": milestone["title"],
+            "description": milestone.get("description") or "",
+            "state": milestone.get("state"),
+            "open": milestone.get("open_issues") or 0,
+            "closed": milestone.get("closed_issues") or 0,
+            "due": (milestone.get("due_on") or "")[:10] or None}
+
+
+def milestone_order(rows):
+    return sorted(rows, key=lambda m: (m["due"] is None, m["due"] or "", m["id"]))
 
 
 def brief_row(pr):

@@ -33,7 +33,8 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from .base import (Provider, REVIEW_STATES, brief_row, closes_from_body, decision_from, detail_row,
-                   issue_row, link_row, login, logins, measure_code, refs_from_body, review_row,
+                   issue_row, link_row, login, logins, measure_code, milestone_order,
+                   milestone_row, refs_from_body, review_row,
                    verification_result)
 
 STATE_MAP = {"REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": "COMMENTED"}
@@ -411,6 +412,29 @@ class ForgejoProvider(Provider):
         if name in ids:
             self._send("DELETE", "/repos/%s/issues/%s/labels/%s"
                        % (repo, n, ids[name]), None)
+
+    def milestones(self, repo, state="open"):
+        return milestone_order(milestone_row(m, "id") for m in
+                               self._get_all("/repos/%s/milestones" % repo, state=state))
+
+    def milestone_items(self, repo, milestone):
+        def items(kind):
+            return [{"n": i["number"], "title": i["title"]} for i in
+                    self._get_all("/repos/%s/issues" % repo, state="open", type=kind,
+                                  milestones=milestone["title"])]
+        return {"issues": items("issues"), "pulls": items("pulls")}
+
+    def milestone_create(self, repo, title, description):
+        return milestone_row(self._send("POST", "/repos/%s/milestones" % repo,
+                                        {"title": title, "description": description}), "id")
+
+    def milestone_update(self, repo, milestone_id, title=None, state=None):
+        fields = {key: value for key, value in (("title", title), ("state", state)) if value}
+        return milestone_row(self._send("PATCH", "/repos/%s/milestones/%s" % (repo, milestone_id),
+                                        fields), "id")
+
+    def set_milestone(self, repo, n, milestone_id):
+        self._send("PATCH", "/repos/%s/issues/%s" % (repo, n), {"milestone": milestone_id or 0})
 
     def add_reviewers(self, repo, n, who):
         self._send("POST", "/repos/%s/pulls/%s/requested_reviewers" % (repo, n), {"reviewers": list(who)})

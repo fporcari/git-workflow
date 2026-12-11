@@ -129,7 +129,7 @@ of the page on; an absent key hides its feature instead of showing it empty.
 | `decision_wave` | the wave that holds client decisions rather than work, if any |
 | `roadmap`, `sources`, `history_name`, `decisions_source` | the document the chat is pointed at, and how the page names its sources |
 | `bucket`, `profile`, `endpoint`, `bucket_note` | shared documents: S3 path, the aws profile each user configures, the endpoint. Without `bucket` the Documenti tab is hidden |
-| `commands` | `work` and `release`: the commands the Release tab hands over (defaults `/git-workflow:issue-loop`, `/git-workflow:release`) |
+| `commands` | `work` and `release`: the commands the Release tab hands over (defaults `/git-workflow:release-cluster`, `/git-workflow:release`) |
 | `artifact`, `collaudo_artifact` | `slug` and `url` of the two pages once published |
 | `collaudo` | URL of a testers' page this skill did not make |
 
@@ -210,6 +210,11 @@ arrivo"`, `ok: ""`, `ordine` continuing the existing ones), then set each
 Regia entry to `stato: "pubblicata"` so it is not sent twice. Nothing else
 in either store is touched.
 
+`release` opens the round by itself after a merge (its *6. The testing
+round*): the same steps, one entry per issue shipped, `stato: "in
+rilascio"`, taking the text of a ready entry where the Regia has one for
+that issue and drafting the others for the user to confirm.
+
 **Bringing the answers back** (`rientro`). A page cannot read another
 artifact's store, so the Regia's Collaudo tab shows a copy made here:
 `site/collaudo.json`, `{at, nota, prove:[…], osservazioni:[…]}` with the
@@ -224,10 +229,24 @@ Issues from observations, answers to the tester and the watch on the page's
 comments belong to the page keeper (runtime.md, *Tester page*), not to this
 skill.
 
+## The release cycle the pages serve
+
+1. `git-cleanup`: the queue says the truth before anything is chosen.
+2. The Regia, configured to how the project works.
+3. In its Release tab the issues of the next release are chosen and the
+   forge's open milestone is aligned to the choice.
+4. `release-cluster` works the milestone: one session per issue, a PR each.
+5. `release` lands the milestone's PRs on the default branch, closes the
+   milestone under the release's name and opens the testing round.
+6. What the testers find is worked from the git desk (`git-desk`,
+   `issue-loop bugfix`), and the cycle starts again from 3.
+
 ## What the pages do, and what stays with a session
 
 The Regia reads in the browser; installed as a desktop app it also runs
-`tea`, `aws` and `claude` on the user's computer, as that user: it creates
+`tea`, `aws` and `claude` on the user's computer, as that user. It never
+runs `gw`: whoever opens the page may not have this plugin, and the
+Configura tab says how to set up `tea` and `aws`. As that user it creates
 the issues the user confirms (no assignee), uploads documents, aligns the
 next-release milestone with the selection and re-reads the open issues. It
 never merges, pushes, labels a PR `release` or cuts a release: the Release

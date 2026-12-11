@@ -1,6 +1,7 @@
 """Cross-host packaging invariants, without either host installed."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -253,7 +254,7 @@ class Packaging(unittest.TestCase):
         skill = (PLUGIN / "skills" / "release-cluster" / "SKILL.md").read_text()
         self.assertIn("disable-model-invocation: true", skill)
         self.assertLess(skill.index("## 2 · The shipping path"),
-                        skill.index("## 3 · The release branch and the lanes"))
+                        skill.index("## 3 · The lanes"))
         self.assertLess(skill.index("## 6 · Verify on the live site"),
                         skill.index("## 7 · The tester page"))
         self.assertIn("**Da provare** only after step 6", skill)
@@ -273,6 +274,30 @@ class Packaging(unittest.TestCase):
         self.assertIn("this chat stops watching the page", skill)
         self.assertIn("the coordinator stops watching", runtime)
 
+    def test_the_milestone_is_the_release_s_scope_from_cluster_to_testing_round(self):
+        """The cluster reads the milestone and opens a PR per lane only after
+        its check; the release lands those PRs, closes the milestone under
+        its own name without dropping what did not ship, and opens the
+        round, where nothing is to try before the site check."""
+        cluster = (PLUGIN / "skills" / "release-cluster" / "SKILL.md").read_text()
+        release = (PLUGIN / "skills" / "release" / "SKILL.md").read_text()
+        desk = (PLUGIN / "skills" / "project-desk" / "SKILL.md").read_text()
+        self.assertIn('gw milestone view "<title>"', cluster)
+        self.assertIn("never a queue the skill builds by itself", cluster)
+        self.assertLess(cluster.index("never push it as is"), cluster.index('git push -u origin "${lane}"'))
+        self.assertIn('--milestone "<title of the milestone>"', cluster)
+        self.assertIn("skills/release/SKILL.md` on the milestone", cluster)
+        self.assertLess(release.index('gw milestone view "<title>"'), release.index("## 2. The branch"))
+        self.assertIn("the open PRs of the milestone", release)
+        self.assertIn("rows labelled `release`", release)
+        self.assertLess(release.index("gw pr merge <release> --delete-branch"),
+                        release.index('gw milestone close "<title>" --rename "$name" --carry'))
+        self.assertLess(release.index("## 5. The merge"), release.index("## 6. The testing round"))
+        self.assertIn("A merge is not a deploy.", release)
+        self.assertIn("Show\n  him the drafts", release)
+        self.assertIn("*6. The testing\nround*", desk)
+        self.assertIn("## The release cycle the pages serve", desk)
+
     def test_the_project_desk_templates_stay_project_neutral(self):
         """A string of one project left in a template reaches every other
         project at its next republish; and a page of issue bodies or a
@@ -282,6 +307,8 @@ class Packaging(unittest.TestCase):
             text = (skill / "assets" / name).read_text().lower()
             for word in ("demetra", "softwell", "teamset", "genro"):
                 self.assertNotIn(word, text, "%s in %s" % (word, name))
+            # whoever opens a page may not have the plugin: it runs tea, never gw
+            self.assertIsNone(re.search(r"\bgw\b", text), name)
         text = " ".join((skill / "SKILL.md").read_text().split())
         self.assertIn("publish on his go-ahead", text)
         self.assertIn("never a second one", text)

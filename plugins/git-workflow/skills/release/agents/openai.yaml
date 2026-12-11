@@ -1,5 +1,5 @@
 ---
 interface:
   display_name: "Release"
-  short_description: "Merge every PR labelled release into one release branch."
-  default_prompt: "Use $release to cut a release of the PRs labelled release."
+  short_description: "Land the milestone's PRs through one release branch and open the testing round."
+  default_prompt: "Use $release to cut a release of the open milestone."

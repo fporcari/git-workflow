@@ -1,13 +1,14 @@
 ---
 name: release-cluster
 description: >-
-  Ship a tester's cluster of issues and PRs, the batch that follows a demo, in
-  one or two release groups to a trial instance within a day. Plans every item
-  with a parallel read-only analysis, asks the shipping path up front (deploy
-  trigger, branch protection, database upgrades, help docs), runs one session
-  per item cut from the release branch, integrates them as the coordinator,
-  ships, verifies the live site with a code marker before telling the tester,
-  and closes issues and PRs.
+  Ship the next release's milestone, or a tester's cluster of named issues and
+  PRs, in one or two release groups to a trial instance within a day. Plans
+  every item with a parallel read-only analysis, asks the shipping path up
+  front (deploy trigger, branch protection, database upgrades, help docs),
+  runs one session per item, checks each as the coordinator and opens its PR
+  in the milestone, lands them all through the release skill, verifies the
+  live site with a code marker before telling the tester, and closes issues
+  and PRs.
 disable-model-invocation: true
 ---
 
@@ -15,11 +16,17 @@ disable-model-invocation: true
 
 Read `<PLUGIN_ROOT>/refs/runtime.md` first.
 
-A tester comes back from a demo with a handful of issues and maybe a PR or two
-of their own. Each item is small and independent; what costs the day is
-integration, deploy, data and verification on the live site, not the code.
-This skill is the coordinator's mandate for that shape: this chat plans,
-integrates and ships, and one session per item writes the code.
+The next release is a milestone: the issues chosen for it, in the project's
+Regia or on the forge. Or a tester comes back from a demo with a handful of
+issues and maybe a PR or two of their own. Either way each item is small and
+independent; what costs the day is integration, deploy, data and
+verification on the live site, not the code. This skill is the coordinator's
+mandate for that shape: this chat plans, checks and ships, and one session
+per item writes the code.
+
+The milestone is the release's scope and its approval: an issue he chose
+into it is work he asked for, and an open PR in it is one the coordinator
+checked. `release` lands what the milestone holds.
 
 Conversation in Italian; everything persisted (commits, PR bodies, comments,
 notes) in English. **No AI/tool attribution anywhere**: no trailer, no
@@ -29,13 +36,28 @@ footer, no "generated with".
 
 | what he typed | what it means |
 |---|---|
-| `127,129,131` (`#` optional) | the cluster: those issues and PRs, nothing else |
+| nothing | the open milestone: its open issues and PRs |
+| `milestone=<title>` | that milestone, when more than one is open |
+| `127,129,131` (`#` optional) | the cluster: those issues and PRs, nothing else; they enter the milestone |
 | `pr=136,140` | PRs among them authored by the tester (also read off the forge) |
-| `gruppi=2` | two release groups: the second is cut once the first is live |
+| `gruppi=2` | two release groups: the second starts once the first is live |
 | `tester=<login>` | whose page to update and whose PRs skip the review round |
 
-Without numbers: ask for them. A cluster is the tester's list, never a queue
-the skill builds by itself.
+```sh
+gw milestone list
+gw milestone view "<title>"
+```
+
+One open milestone: that is the release. Several and none named: ask which,
+the one due first on top. None: ask for the numbers, and create it on his
+word (`gw milestone ensure "<title>"`). The scope is his list, the
+milestone's or the one he typed: never a queue the skill builds by itself.
+Numbers he typed enter the milestone before anything else
+(`gw issue edit <n> --milestone "<title>"`, `gw pr edit` for a PR), so the
+release finds them.
+
+An issue of the milestone that an open PR of the milestone already closes is
+not an item: the PR is.
 
 ## 1 · Plan
 
@@ -54,10 +76,10 @@ When the last is back, print the plan as a table, as text:
 - **Order on code files only.** Two items that touch the same code file run
   in sequence, the smaller first; disjoint items run in parallel. Shared
   documents (ROADMAP, manuals, changelogs) never create an edge: their
-  conflicts are the coordinator's at merge time (step 4), otherwise everything
-  serializes.
+  conflicts are resolved when the release branch is built (step 5), otherwise
+  everything serializes.
 - **Groups.** One group by default. A second group holds what is risky, large
-  or waits on a decision; it is cut after the first is live (step 6).
+  or waits on a decision; its lanes start after the first is live (step 6).
 - An item that came back WORKFLOW or with an open decision is listed with the
   decision and stays out until he settles it.
 
@@ -87,85 +109,105 @@ covers; ask only what is missing, in one question:
 
 Then offer to write the answers into the repository's CLAUDE.md as a
 `## Shipping` section, one line each. It is his file: only on his yes, as a
-commit of its own on the release branch.
+commit of its own in a PR of the milestone.
 
 With the tester page known, start **the page keeper** on his turn (see *The
 page keeper* below; runtime.md, *Tester page*). From then on the tester's
 traffic goes to it, and this chat stops watching the page.
 
-## 3 · The release branch and the lanes
+## 3 · The lanes
 
-Cut the group's branch in a worktree of its own, never in his checkout
-(`<PLUGIN_ROOT>/refs/worktree-traps.md`, first rule):
+Every lane works in a worktree of its own under `<repo>/.claude/worktrees/`,
+never in his checkout (`<PLUGIN_ROOT>/refs/worktree-traps.md`, first rule).
+There is no release branch yet: `release` cuts it in step 5 from what the
+milestone holds by then.
 
 ```sh
 default=$(gw repo default-branch | jq -r .default_branch)
-name=release_$(date +%d%m%y%H%M)
 git fetch origin
-git worktree add -b "${name}" <repo>/.claude/worktrees/"${name}" origin/"${default}"
+git rev-parse origin/"${default}"
 ```
-
-The branch stays local until step 5: every worktree of the repository sees
-it, so lanes need no push.
 
 **One session per item** (runtime.md, *Lane sessions*), titled
 `<repo-short> #<n> · <short title>`. The brief is self-contained:
 
 - the repository, the item, the analyst's verdict verbatim;
-- the base: `${name}` at the SHA it has now, or, for a lane with a
-  predecessor, the check that the predecessor is in
-  (`git merge-base --is-ancestor <predecessor-tip> "${name}"`) before cutting;
+- the base: `origin/${default}` at the SHA just read, or, for a lane with a
+  predecessor, the predecessor's branch at its reported tip
+  (`git merge-base --is-ancestor <predecessor-tip> lane/<m>-<slug>` before
+  cutting);
 - branch `lane/<n>-<slug>`; code and documentation in **separate commits**;
 - **never push, never open a PR, never merge**; no attribution;
 - tests on its own instance and its own database, the narrow test as the gate
-  and the suite reported next to the same failures on `${name}`;
+  and the suite reported next to the same failures on its base;
 - a hand-over note, in the host's notes folder when there is one, else as its
   final message: commits, files and functions touched (what the next merge
   needs), behaviour changes worth a line, what was checked and what was not.
 
 **A PR authored by the tester** gets no review round. The lane takes it as
 its base: cherry-pick its commits keeping the author, with no trailer added,
-then fix on top in commits of its own. The PR is closed in step 8, pointing
-at the release PR.
+then fix on top in commits of its own. The tester's PR leaves the milestone
+when the lane's PR enters it, and is closed in step 8, pointing at the
+release PR.
 
 Start every lane with no predecessor at once, on his turn. A lane with a
-predecessor starts when the predecessor is merged into `${name}`; how, on
-this host, is runtime.md, *Lane sessions*.
+predecessor starts when the coordinator has opened the predecessor's PR
+(step 4); how, on this host, is runtime.md, *Lane sessions*.
 
-## 4 · Integrate — the coordinator
+## 4 · Check, then open the PR — the coordinator
 
-When a lane reports, check it before merging, in the release worktree:
+When a lane reports, check it before anything leaves the machine:
 
 ```sh
 lane=lane/<n>-<slug>
-git log --format='%H %an <%ae>%n%B' "${name}..${lane}" | grep -inE 'co-authored-by|generated with|anthropic|claude|codex'
-git diff --stat "${name}...${lane}"
+base=origin/${default}        # or the predecessor's lane branch
+git log --format='%H %an <%ae>%n%B' "${base}..${lane}" | grep -inE 'co-authored-by|generated with|anthropic|claude|codex'
+git diff --stat "${base}...${lane}"
 ```
 
 - **Attribution** found (read each hit: the grep is wide on purpose): the
-  lane rewrites its commits; never merge it as is.
+  lane rewrites its commits; never push it as is.
 - **Unexpected files** (a lock file, a package manifest, a vendored bundle,
-  files outside its analysis): ask the lane why before merging.
-- Then `git -C <worktree> merge --no-ff --no-edit -m "Merge #<n>: <title>" "${lane}"`.
-  The commit hook runs; never `--no-verify`. A conflict on a shared document
-  is resolved here, both sides kept in the file's order and shown to him; a
-  conflict on code means the order was wrong: abort and tell him.
-- Lint the touched files and run the lane's narrow test on the merged tree.
-- Start the next lane in the chain.
+  files outside its analysis): ask the lane why before pushing.
+- **Its narrow test** is in the hand-over note with its output; one that is
+  missing or red sends the lane back.
+
+Then the PR, which is the coordinator's word that the lane passed:
+
+```sh
+git push -u origin "${lane}"
+gw pr create --title "<title>" --head "${lane}" --assignee @me \
+             --milestone "<title of the milestone>" --body-file <f>
+```
+
+The body: what changed and where to look, `Fixes #<n>`, the test that was
+run, and `On top of #<pr>` for a lane with a predecessor. In English, no
+tool attribution. The plan's go-ahead (step 1) covers these pushes: a branch
+and a PR on the default base, nothing lands. A PR the forge marks in
+conflict with the default branch is not a reason to stop: shared documents
+are resolved when `release` builds the branch, and a conflict on code means
+the order was wrong, so tell him.
+
+Then start the next lane in the chain.
 
 Shell scripts written here use arrays and `${var}`: zsh does not split an
 unquoted `$files`, and reads `$c:refs` as a modifier.
 
 ## 5 · Ship
 
-1. **Tests** on the release worktree, the way the repository's CLAUDE.md says
-   (`<PLUGIN_ROOT>/skills/release/SKILL.md`, *3. The tests*): a red one waits
-   for his word, next to whether it already fails on the default branch.
+1. **The release.** When every lane of the group has its PR, follow
+   `<PLUGIN_ROOT>/skills/release/SKILL.md` on the milestone, steps 1 to 3:
+   it merges the milestone's PRs into a fresh release branch, resolves the
+   shared documents, rebuilds what is generated and runs the tests; a red
+   one waits for his word, next to whether it already fails on the default
+   branch.
 2. **The release PR** as `release` *4. The release PR* writes it: one line
    per item, `Fixes #<i>` for each issue, the tester's PRs named.
 3. **Landing**, by the path of step 2, asked right before: the service merge
-   (`release` *5. The merge*, never squash, a refusal handed to him and never
-   forced), or the merge commit he pushes. A push is his go-ahead each time.
+   (`release` *5. The merge*, a refusal handed to him and never forced), or
+   the merge commit he pushes. A push is his go-ahead each time. The
+   milestone is closed under the release's name there, and what did not
+   ship is carried to a fresh one with the old title.
 4. **Deploy.** Follow its run to the end with one blocking watch or a wait
    on the run's status, never a loop of short sleeps. A green CI is not a
    deploy, and a run "in progress" is not a success. A failed run: read the
@@ -190,11 +232,13 @@ and its result go into the report, with the time.
 
 ## 7 · The tester page
 
-The coordinator says, the page keeper writes. Send the keeper one message per
-group: each item's status and a note, in the tester's words, of what changed
-and where to look. An item becomes **Da provare** only after step 6 found the
-marker; before that it is **In rilascio**. With no keeper (runtime.md,
-*Tester page*), the coordinator writes the same lines itself.
+The round is the one `release` opens (its *6. The testing round*): one entry
+per item, **In rilascio**. The coordinator says, the page keeper writes.
+Send the keeper one message per group: each item's status and a note, in the
+tester's words, of what changed and where to look. An item becomes
+**Da provare** only after step 6 found the marker; before that it is
+**In rilascio**. With no keeper (runtime.md, *Tester page*), the coordinator
+writes the same lines itself.
 
 A second group starts here: back to step 3 for its items.
 
@@ -205,8 +249,12 @@ A second group starts here: back to step 3 for its items.
   PR and the commit (`gw issue close <n> --body-file <f>`).
 - The tester's PRs and any included PR still open: a comment pointing at the
   release PR, then closed (`release` *5. The merge* has the commands).
-- Remove the release and lane worktrees, delete the lane branches and the
-  merged release branch, and offer to archive the lane sessions.
+- Remove the lane worktrees and offer to archive the lane sessions; the
+  lane branches and the release branch went with their merged PRs
+  (`release` *5. The merge*).
+- `gw milestone list --state all`: the milestone carries the release's name
+  and is closed; a second group, or what was left out, sits in the open one
+  with the old title.
 - Ask the page keeper for its summary: observations received, issues opened,
   questions still open. It closes, or stays while the trial goes on.
 

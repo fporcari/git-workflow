@@ -33,7 +33,7 @@ from urllib.parse import quote
 import gate as gatelib
 
 from .base import (Provider, REVIEW_STATES, brief_row, detail_row, issue_row, link_row, logins,
-                   measure_code, review_row,
+                   measure_code, milestone_order, milestone_row, review_row,
                    verification_result)
 
 GQL = Path(__file__).resolve().parents[1] / "gql"
@@ -441,6 +441,32 @@ class GitHubProvider(Provider):
     def labels(self, repo):
         return [{"name": label["name"], "description": label.get("description") or ""}
                 for label in self._rest("repos/%s/labels?per_page=100" % repo, paginate=True)]
+
+    def milestones(self, repo, state="open"):
+        return milestone_order(milestone_row(m, "number") for m in self._rest(
+            "repos/%s/milestones?state=%s&per_page=100" % (repo, state), paginate=True))
+
+    def milestone_items(self, repo, milestone):
+        found = self._rest("repos/%s/issues?milestone=%s&state=open&per_page=100"
+                           % (repo, milestone["id"]), paginate=True)
+        rows = {"issues": [], "pulls": []}
+        for item in found:
+            rows["pulls" if "pull_request" in item else "issues"].append(
+                {"n": item["number"], "title": item["title"]})
+        return rows
+
+    def milestone_create(self, repo, title, description):
+        return milestone_row(self._rest("repos/%s/milestones" % repo, "POST",
+                                        body={"title": title, "description": description}),
+                             "number")
+
+    def milestone_update(self, repo, milestone_id, title=None, state=None):
+        body = {key: value for key, value in (("title", title), ("state", state)) if value}
+        return milestone_row(self._rest("repos/%s/milestones/%s" % (repo, milestone_id), "PATCH",
+                                        body=body), "number")
+
+    def set_milestone(self, repo, n, milestone_id):
+        self._rest("repos/%s/issues/%s" % (repo, n), "PATCH", body={"milestone": milestone_id})
 
     def add_reviewers(self, repo, n, who):
         self._rest("repos/%s/pulls/%s/requested_reviewers" % (repo, n), "POST",

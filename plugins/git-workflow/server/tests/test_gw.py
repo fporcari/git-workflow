@@ -384,6 +384,88 @@ class FixtureVerbsTest(unittest.TestCase):
                                           "issues": 1, "pulls": 1}])
         self.assertEqual((only["issues"], [p["n"] for p in only["pulls"]]), ([], [7]))
 
+    def milestone_fixture(self, state_dir):
+        data = json.loads(Path(FIXTURE).read_text())
+        data["milestones"] = [
+            {"id": 2, "title": "Later", "description": "", "state": "open",
+             "open": 0, "closed": 0, "due": None},
+            {"id": 1, "title": "Next release", "description": "", "state": "open",
+             "open": 2, "closed": 0, "due": "2026-12-20"},
+            {"id": 3, "title": "release_0112261000", "description": "", "state": "closed",
+             "open": 0, "closed": 4, "due": None}]
+        data["issues"][0]["milestone"] = "Next release"
+        data["rows"][0]["milestone"] = "Next release"
+        path = Path(state_dir) / "gw.json"
+        path.write_text(json.dumps(data))
+        return str(path)
+
+    def test_a_milestone_is_read_by_title_with_its_open_issues_and_prs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = self.milestone_fixture(tmp)
+
+            def verb(*argv):
+                code, out, err = run(*self.R, *argv, fixture=fixture)
+                self.assertEqual(code, 0, err)
+                return json.loads(out)
+            self.assertEqual([m["title"] for m in verb("milestone", "list")],
+                             ["Next release", "Later"])
+            self.assertEqual(len(verb("milestone", "list", "--state", "all")), 3)
+            got = verb("milestone", "view", "Next release")
+            self.assertEqual((got["id"], got["issues"]), (1, [{"n": 3, "title": "Widget breaks"}]))
+            self.assertEqual([(p["n"], p["base"], p["draft"]) for p in got["pulls"]],
+                             [(7, "main", False)])
+            self.assertEqual(verb("milestone", "ensure", "Later")["created"], False)
+            made = verb("milestone", "ensure", "After that", "--description", "d")
+            self.assertEqual((made["created"], made["id"]), (True, 4))
+            for argv, why in ((("milestone", "view", "release_0112261000"), "no open milestone"),
+                              (("issue", "edit", "3", "--milestone", "Nope"), "no open milestone"),
+                              (("milestone", "close", "Next release"), "#3, #7")):
+                code, out, err = run(*self.R, *argv, fixture=fixture)
+                self.assertEqual((code, out), (1, ""), argv)
+                self.assertIn(why, err)
+            closed = verb("milestone", "close", "Later", "--rename", "release_1112261200")
+            self.assertEqual((closed["title"], closed["state"], closed["carried"]),
+                             ("release_1112261200", "closed", None))
+            code, out, err = run(*self.R, "milestone", "close", "Next release", "--carry",
+                                 fixture=fixture)
+            self.assertEqual(code, 1)
+            self.assertIn("--carry needs --rename", err)
+
+    def test_closing_with_carry_keeps_what_did_not_ship_under_the_old_title(self):
+        """One process, so the writes are seen by the reads that follow."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = self.milestone_fixture(tmp)
+            with mock.patch.dict(os.environ, {"DESK_FIXTURE": fixture}):
+                p = detect.get_provider("fixture", None)
+            out = io.StringIO()
+            args = gw.build_parser().parse_args(
+                [*self.R, "milestone", "close", "Next release",
+                 "--rename", "release_1112261200", "--carry"])
+            with redirect_stdout(out):
+                args.run(p, "acme/widgets", args)
+            closed = json.loads(out.getvalue())
+            self.assertEqual((closed["id"], closed["title"], closed["state"]),
+                             (1, "release_1112261200", "closed"))
+            self.assertEqual(closed["carried"]["items"], [3, 7])
+            fresh = closed["carried"]["milestone"]
+            self.assertEqual((fresh["title"], fresh["state"]), ("Next release", "open"))
+            self.assertEqual([m["title"] for m in p.milestones("acme/widgets")],
+                             ["Later", "Next release"])
+            self.assertEqual(p.milestone_items("acme/widgets", fresh),
+                             {"issues": [{"n": 3, "title": "Widget breaks"}],
+                              "pulls": [{"n": 7, "title": "Fix the widget"}]})
+
+    def test_an_item_enters_a_milestone_by_its_title(self):
+        open_ones = [{"id": 5, "title": "Next release"}]
+        for argv, n in ((("issue", "edit", "3"), 3), (("pr", "edit", "7"), 7),
+                        (("pr", "create", "--title", "t", "--body", "b", "--head", "h"), 9)):
+            with self.subTest(argv=argv), \
+                    mock.patch("providers.fixture.FixtureProvider.milestones",
+                               return_value=open_ones), \
+                    mock.patch("providers.fixture.FixtureProvider.set_milestone") as put:
+                self.verb(*argv, "--milestone", "Next release")
+                self.assertEqual(put.call_args.args[1:], (n, 5))
+
     def test_squash_is_the_callers_reading_and_reaches_the_provider(self):
         with mock.patch("providers.fixture.FixtureProvider.merge") as merge:
             merge.return_value = {"state": "merged", "merge": "MERGED", "closes": []}
@@ -522,6 +604,35 @@ class GitHubShapeTest(unittest.TestCase):
         self.assertEqual(calls[1][0][:4], ("api", "repos/acme/widgets/pulls/12", "-X", "PATCH"))
         self.assertEqual(json.loads(calls[1][1]), {"state": "closed"})
         self.assertEqual(labels, [{"name": "bug", "description": ""}])
+
+    def test_milestones_speak_github_by_number(self):
+        calls = []
+        one = {"id": 99001, "number": 3, "title": "Next release", "state": "open",
+               "open_issues": 2, "closed_issues": 0, "due_on": None}
+
+        def gh(*args, **kw):
+            calls.append((args, kw.get("stdin")))
+            if "/milestones?" in args[1]:
+                return json.dumps([[one]])
+            if "/issues?" in args[1]:
+                return json.dumps([[ISSUE, dict(ISSUE, number=12, pull_request={})]])
+            return json.dumps(dict(one, state="closed"))
+
+        with mock.patch("providers.github._gh", side_effect=gh):
+            p = GitHubProvider()
+            rows = p.milestones("acme/widgets")
+            items = p.milestone_items("acme/widgets", rows[0])
+            p.set_milestone("acme/widgets", 4, rows[0]["id"])
+            p.set_milestone("acme/widgets", 4, None)
+            closed = p.milestone_update("acme/widgets", rows[0]["id"], state="closed")
+        self.assertEqual((rows[0]["id"], rows[0]["due"]), (3, None))
+        self.assertIn("milestone=3&state=open", calls[1][0][1])
+        self.assertEqual(([i["n"] for i in items["issues"]], [i["n"] for i in items["pulls"]]),
+                         ([4], [12]))
+        self.assertEqual([json.loads(c[1]) for c in calls[2:]],
+                         [{"milestone": 3}, {"milestone": None}, {"state": "closed"}])
+        self.assertEqual(calls[4][0][1], "repos/acme/widgets/milestones/3")
+        self.assertEqual(closed["state"], "closed")
 
     def test_issue_comments_include_later_pages(self):
         def gh(*args):
@@ -709,6 +820,44 @@ class ForgejoShapeTest(unittest.TestCase):
             with self.subTest(code=code), \
                     mock.patch.object(ForgejoProvider, "_request", side_effect=no_org):
                 self.assertEqual([label["name"] for label in p.labels("alice/notes")], ["bug"])
+
+    def test_milestones_speak_forgejo(self):
+        p = self.provider()
+        sent = []
+        listed = [{"id": 9, "title": "Later", "state": "open", "open_issues": 0, "closed_issues": 0},
+                  {"id": 4, "title": "Next release", "description": "d", "state": "open",
+                   "open_issues": 2, "closed_issues": 1, "due_on": "2026-12-20T00:00:00Z"}]
+
+        def request(path, method="GET", params=None, fields=None, accept=None):
+            sent.append((method, path, fields if method != "GET" else params))
+            if path.endswith("/milestones") and method == "GET":
+                return json.dumps(listed)
+            if path.endswith("/issues") and method == "GET":
+                return json.dumps([dict(ISSUE, number=4 if params["type"] == "issues" else 12)])
+            return json.dumps(dict(listed[1], title=(fields or {}).get("title", "Next release"),
+                                   state=(fields or {}).get("state", "open")))
+
+        with mock.patch.object(ForgejoProvider, "_request", side_effect=request):
+            rows = p.milestones("acme/widgets")
+            items = p.milestone_items("acme/widgets", rows[0])
+            p.set_milestone("acme/widgets", 4, rows[0]["id"])
+            p.set_milestone("acme/widgets", 4, None)
+            closed = p.milestone_update("acme/widgets", 4, title="release_1", state="closed")
+            p.milestone_create("acme/widgets", "After", "what comes next")
+        self.assertEqual(rows[0], {"id": 4, "title": "Next release", "description": "d",
+                                   "state": "open", "open": 2, "closed": 1, "due": "2026-12-20"})
+        self.assertEqual([m["title"] for m in rows], ["Next release", "Later"])
+        self.assertEqual(items, {"issues": [{"n": 4, "title": "Need gw"}],
+                                 "pulls": [{"n": 12, "title": "Need gw"}]})
+        self.assertEqual(sent[1][2]["milestones"], "Next release")
+        writes = [s for s in sent if s[0] != "GET"]
+        self.assertEqual(writes, [
+            ("PATCH", "/repos/acme/widgets/issues/4", {"milestone": 4}),
+            ("PATCH", "/repos/acme/widgets/issues/4", {"milestone": 0}),
+            ("PATCH", "/repos/acme/widgets/milestones/4", {"title": "release_1", "state": "closed"}),
+            ("POST", "/repos/acme/widgets/milestones", {"title": "After",
+                                                        "description": "what comes next"})])
+        self.assertEqual((closed["title"], closed["state"]), ("release_1", "closed"))
 
     def test_a_review_uses_forgejos_event_names(self):
         p = self.provider()

@@ -2,10 +2,12 @@
 name: release
 description: >-
   Cut a release in a repository whose merges the user handles himself. Every
-  open PR labelled `release` is merged into a
-  fresh `release_<ddmmyyHHMM>` branch cut from the default branch, one PR goes
-  from it to the default branch and, on the user's go-ahead, lands with a merge
-  commit, so the default branch moves once per release.
+  open PR of the release's milestone, and every one labelled `release`, is
+  merged into a fresh `release_<ddmmyyHHMM>` branch cut from the default
+  branch, one PR goes from it to the default branch and, on the user's
+  go-ahead, lands with a merge commit, so the default branch moves once per
+  release. The milestone is then closed under the release's name and the
+  testing round is opened on the testers' page.
 disable-model-invocation: true
 ---
 
@@ -15,10 +17,19 @@ Read `<PLUGIN_ROOT>/refs/runtime.md` first.
 
 Invoking this skill is the user's statement that he handles the merges of the
 repository: the default branch moves only through release branches. Pull
-requests exist to work in parallel, the user's and the collaborators' alike,
-and the `release` label is the approval: the user puts it on any PR, his own
-included, since Forgejo never lets an author approve his own. This skill
-collects the labelled ones; `pr-loop` is where they get labelled.
+requests exist to work in parallel, the user's and the collaborators' alike.
+
+What goes in is the user's word, given in one of two ways:
+
+- **The milestone.** The next release is the open milestone: he chose its
+  issues, in the project's Regia or on the forge, and an open PR in it is
+  the work on one of them (`release-cluster` puts it there after its check).
+- **The `release` label**, on any PR outside the milestone, his own
+  included, since Forgejo never lets an author approve his own: a
+  collaborator's PR, a fix that came up at the last minute. `pr-loop` is
+  where a PR gets labelled.
+
+A repository with no open milestone releases on the label alone, as before.
 
 ## 1. What goes in
 
@@ -26,13 +37,25 @@ collects the labelled ones; `pr-loop` is where they get labelled.
 gw repo default-branch
 gw api repos/{repo}/branch_protections
 gw label ensure release --color 0e8a16 --description "Approved: goes into the next release branch"
+gw milestone list
+gw milestone view "<title>"
 gw pr list --state open
 ```
 
-In: the rows labelled `release`, `base` equal to the default branch, `draft`
-false, in `n` order. None: stop, there is nothing to release. A labelled PR on
-another base, or still a draft, is listed as left out with its reason. No other
-label counts, `needs-verification` included: `release` is the user's word.
+The milestone: the one he named in the invocation (`milestone=<title>`),
+else the only open one; several open and none named, ask which, the one due
+first on top.
+
+In: the open PRs of the milestone (`pulls` of `gw milestone view`) and the
+rows labelled `release`, each with `base` equal to the default branch and
+`draft` false, in `n` order. None: stop, there is nothing to release. A PR of
+the milestone or a labelled one on another base, or still a draft, is listed
+as left out with its reason. No other label counts, `needs-verification`
+included.
+
+Say what the milestone still holds that no PR covers: an open issue of the
+milestone that none of the PRs going in closes does not ship, and he hears
+it now, by number, not after the merge.
 
 A protection rule on the default branch that asks for an approval
 (`required_approvals` above 0) or keeps a merge whitelist without him would
@@ -59,8 +82,8 @@ git -C <scratch>/release merge --no-ff --no-edit -m "Merge PR #<n>: <title>" pr/
 
 The repository's commit hook runs on every merge commit; never `--no-verify`.
 A hook that fails: `git -C <scratch>/release merge --abort`, and the PR is
-left out with the hook's output. A PR left out stays open and labelled for the
-next release.
+left out with the hook's output. A PR left out stays open, labelled or in
+the milestone, for the next release.
 
 A conflict is read before anything is decided
 (`git -C <scratch>/release diff --name-only --diff-filter=U`):
@@ -124,8 +147,8 @@ commits reach the default branch unchanged.
 
 A merge the service refuses is never retried with `force_merge` or any other
 admin bypass. Give the user the link and the refusal, and name the setting
-step 1 checked: the label is the approval, so the default branch wants no
-required approval and a merge whitelist with him alone.
+step 1 checked: the milestone and the label are the approval, so the default
+branch wants no required approval and a merge whitelist with him alone.
 
 Then read each included PR back with `gw pr view <n>`. GitHub marks it merged;
 Forgejo does when the repository has "autodetect manual merge" on. One still
@@ -139,8 +162,45 @@ gw api repos/{repo}/pulls/<n> -X PATCH -f state=closed
 Delete the head branches of the user's own included PRs; the collaborators'
 belong to them. Then `git worktree remove <scratch>/release --force`.
 
-## 6. Report
+With a milestone, close it under the release's name, so the forge keeps
+what shipped in which release:
+
+```sh
+gw milestone close "<title>" --rename "$name" --carry
+```
+
+What did not ship (an issue no PR covered, a PR left out) is carried to a
+new open milestone with the old title: the next release starts from it. The
+answer's `carried` lists those items.
+
+## 6. The testing round
+
+A release that reaches a trial is something somebody has to try. With the
+artifacts connector and a project desk for the repository
+(`<PLUGIN_ROOT>/skills/project-desk/SKILL.md`; a `collaudo` URL or a
+`collaudo_artifact` in its `regia.json`), open the round on the testers'
+page as that skill's *Opening a round* says:
+
+- one entry per issue the release closed, and one per included PR that
+  closes none;
+- the text is the entry he marked ready in the Regia for that issue, when
+  there is one; otherwise draft it from the issue and the PR, in the
+  tester's words: what changed, where to look, with which test user. Show
+  him the drafts with the round's title before writing them;
+- every entry starts **In rilascio**. It becomes **Da provare** only when
+  the change is seen on the trial site: the repository's `## Shipping`
+  section says how a deploy is followed and what the live site is, and
+  `release-cluster` steps 5 and 6 are that check. A merge is not a deploy.
+
+No testers' page yet: offer `project-desk collaudo`, which creates it, and
+open the round there on his yes. No artifacts connector, or no project
+desk: put the same list in the release PR's body as a checklist, and say
+so.
+
+## 7. Report
 
 In Italian, short: the release name and PR link, the PRs that went in, the ones
 left out with their reason, the conflicts resolved and how, the tests, the
-issues closed, and any included PR still open after the merge.
+issues closed, any included PR still open after the merge, the milestone as
+it was closed and what was carried over, and the testing round: where it
+is, how many entries, and that they wait for the site check.
