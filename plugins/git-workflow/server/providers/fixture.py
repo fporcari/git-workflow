@@ -226,6 +226,10 @@ class FixtureProvider(Provider):
         item = self._item(n)
         item["labels"] = [x for x in item.get("labels") or [] if x != name]
 
+    def labels(self, repo):
+        return [label if isinstance(label, dict) else {"name": label, "description": ""}
+                for label in self.data.get("labels") or []]
+
     def add_reviewers(self, repo, n, who):
         item = self._item(n)
         item["req"] = item.get("req", []) + [w for w in who if w not in item.get("req", [])]
@@ -251,6 +255,11 @@ class FixtureProvider(Provider):
     def issue_close(self, repo, n, body):
         self._close(n)
         self.data.setdefault("closed_issues", []).append({"n": n, "body": body})
+        return {"url": "%s#close" % self._item(n).get("url")}
+
+    def pr_close(self, repo, n, body):
+        self._item(n)["state"] = "closed"
+        self.data.setdefault("closed_prs", []).append({"n": n, "body": body})
         return {"url": "%s#close" % self._item(n).get("url")}
 
     def review(self, repo, n, event, body, commit):

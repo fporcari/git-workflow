@@ -377,8 +377,25 @@ class ForgejoProvider(Provider):
         self._send("PATCH", "/repos/%s/%s/%s" % (repo, kind, n),
                    {"assignees": current + [w for w in who if w not in current]})
 
+    def _labels(self, repo):
+        """The repository's labels and, where they can be read, its
+        organization's: an issue carries either. A user-owned repository has
+        no organization (404), and a token without read:organization is not
+        shown them (403): neither is an error."""
+        found = self._get_all("/repos/%s/labels" % repo)
+        try:
+            found += self._get_all("/orgs/%s/labels" % repo.split("/", 1)[0])
+        except RuntimeError as exc:
+            if not any("HTTP %s" % code in str(exc) for code in (403, 404)):
+                raise
+        return found
+
+    def labels(self, repo):
+        return [{"name": label["name"], "description": label.get("description") or ""}
+                for label in self._labels(repo)]
+
     def _label_ids(self, repo, names):
-        ids = {label["name"]: label["id"] for label in self._get_all("/repos/%s/labels" % repo)}
+        ids = {label["name"]: label["id"] for label in self._labels(repo)}
         missing = [name for name in names if name not in ids]
         if missing:
             raise RuntimeError("labels not defined in %s: %s" % (repo, ", ".join(missing)))
@@ -390,7 +407,7 @@ class ForgejoProvider(Provider):
 
     def remove_label(self, repo, n, name):
         ids = {label["name"]: label["id"]
-               for label in self._get_all("/repos/%s/labels" % repo)}
+               for label in self._get("/repos/%s/issues/%s/labels" % (repo, n)) or []}
         if name in ids:
             self._send("DELETE", "/repos/%s/issues/%s/labels/%s"
                        % (repo, n, ids[name]), None)
@@ -410,6 +427,11 @@ class ForgejoProvider(Provider):
     def issue_close(self, repo, n, body):
         made = self.comment(repo, n, body)
         self._send("PATCH", "/repos/%s/issues/%s" % (repo, n), {"state": "closed"})
+        return made
+
+    def pr_close(self, repo, n, body):
+        made = self.comment(repo, n, body)
+        self._send("PATCH", "/repos/%s/pulls/%s" % (repo, n), {"state": "closed"})
         return made
 
     def review(self, repo, n, event, body, commit):

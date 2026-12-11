@@ -17,16 +17,21 @@ on any repository the user works in.
     gw issue list
     gw issue view <n>
     gw collaborators             logins a review can be requested from
+    gw label list                every label with its description
+    gw cleanup [--issues | --pulls] [N]...
+                                 what is already resolved, and the label facts
     gw api <endpoint> [-X METHOD] [-f key=value]... [-F key=json]...
 
     gw issue create --title T (--body-file F | --body B) [--label L]... [--assignee L]...
-    gw issue edit <n> [--add-assignee L]... [--add-label L]...
+    gw issue edit <n> [--add-assignee L]... [--add-label L]... [--remove-label L]...
     gw issue comment <n> (--body-file F | --body B)
     gw issue close <n> (--body-file F | --body B)
     gw label ensure <name> [--color HEX] [--description D]
     gw pr create --title T (--body-file F | --body B) --head BRANCH [--base BRANCH]
                  [--draft] [--label L]... [--assignee L]... [--reviewer L]...
-    gw pr edit <n> [--add-assignee L]... [--add-label L]... [--add-reviewer L]...
+    gw pr edit <n> [--add-assignee L]... [--add-label L]... [--remove-label L]...
+               [--add-reviewer L]...
+    gw pr close <n> (--body-file F | --body B) [--theirs]
     gw pr comment <n> (--body-file F | --body B)
     gw pr merge <n> [--squash] [--delete-branch]
     gw pr review <n> (--approve | --request-changes) --commit SHA [--body-file F | --body B]
@@ -48,6 +53,16 @@ wrote it. The merge stays the author's.
 else reads the PR that would be the user reviewing himself — and the SHA is
 what keeps the proof pinned: a push past it leaves the code unverified again.
 
+`gw cleanup` is git-cleanup's cross-check (cleanup.py): per open issue
+whether a merged PR already closes it and whether that PR is released, per
+open PR whether merging it would still change its base and whether the
+issues it closes are closed, plus the label inventory. It reads the clone it
+runs in as fetched: fetch first.
+
+`gw pr close` closes a pull request unmerged, with the comment that says
+why. It refuses a PR that is not open, an empty comment, and somebody
+else's PR unless `--theirs` says the user decided that too.
+
 `@me` as a login is the authenticated user. A reviewer must be a collaborator
 of the repo: the services drop a request to anybody else without an error.
 `pr create` reads the PR back and fails when the body names an issue to close
@@ -67,6 +82,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import attribution  # noqa: E402
+import cleanup  # noqa: E402
 import deskstate  # noqa: E402
 from providers import PROVIDERS, detect, get_provider  # noqa: E402
 from providers.base import closes_from_body, diff_paths  # noqa: E402
@@ -150,6 +166,8 @@ def _apply(p, repo, n, args, pull, check=True):
     labels = getattr(args, "label", None) or getattr(args, "add_label", None)
     if labels:
         p.add_labels(repo, n, labels)
+    for name in getattr(args, "remove_label", None) or []:
+        p.remove_label(repo, n, name)
     reviewers = _logins(p, getattr(args, "reviewer", None) or getattr(args, "add_reviewer", None))
     if reviewers:
         if check:
@@ -247,6 +265,32 @@ def cmd_issue_close(p, repo, args):
     _out({"n": args.n, "state": "closed", "url": made.get("url")})
 
 
+def cmd_pr_close(p, repo, args):
+    body = _body(args)
+    if not body.strip():
+        raise RuntimeError("a closing needs its comment: why the PR is not merged")
+    if attribution.attributed(body):
+        raise RuntimeError("the comment says which tool wrote it: rewrite it")
+    detail = p.pr_detail(repo, args.n)
+    if detail["state"] != "open":
+        raise RuntimeError("#%s is %s: nothing to close" % (args.n, detail["state"]))
+    if detail["author"] != p.whoami() and not args.theirs:
+        raise RuntimeError("#%s is %s's: closing it is theirs, or the user's "
+                           "explicit decision (--theirs)" % (args.n, detail["author"]))
+    made = p.pr_close(repo, args.n, body)
+    _out({"n": args.n, "state": "closed", "url": made.get("url")})
+
+
+def cmd_label_list(p, repo, args):
+    _out(p.labels(repo))
+
+
+def cmd_cleanup(p, repo, args):
+    only = "issues" if args.issues else "pulls" if args.pulls else None
+    _out(cleanup.collect(p, repo, cwd=None if args.repo else str(Path.cwd()),
+                         only=only, numbers=set(args.numbers)))
+
+
 def cmd_pr_verified(p, repo, args):
     p.remove_label(repo, args.n, args.label)
     note = deskstate.record_verified(repo, args.n, args.sha)
@@ -340,6 +384,7 @@ def build_parser():
     pedit.add_argument("n", type=int)
     pedit.add_argument("--add-assignee", action="append", metavar="LOGIN")
     pedit.add_argument("--add-label", action="append", metavar="NAME")
+    pedit.add_argument("--remove-label", action="append", metavar="NAME")
     pedit.add_argument("--add-reviewer", action="append", metavar="LOGIN")
     pedit.set_defaults(run=cmd_pr_edit)
     pcomment = pr.add_parser("comment")
@@ -363,6 +408,13 @@ def build_parser():
     preview.add_argument("--body")
     preview.add_argument("--body-file", metavar="FILE")
     preview.set_defaults(run=cmd_pr_review)
+
+    pclose = pr.add_parser("close", help="comment why, then close unmerged")
+    pclose.add_argument("n", type=int)
+    _body_args(pclose)
+    pclose.add_argument("--theirs", action="store_true",
+                        help="the user decided to close somebody else's PR")
+    pclose.set_defaults(run=cmd_pr_close)
 
     pverified = pr.add_parser("verified", help="close a verification pass: drop the label, record the tested SHA")
     pverified.add_argument("n", type=int)
@@ -389,6 +441,7 @@ def build_parser():
     iedit.add_argument("n", type=int)
     iedit.add_argument("--add-assignee", action="append", metavar="LOGIN")
     iedit.add_argument("--add-label", action="append", metavar="NAME")
+    iedit.add_argument("--remove-label", action="append", metavar="NAME")
     iedit.set_defaults(run=cmd_issue_edit)
     icomment = issue.add_parser("comment")
     icomment.add_argument("n", type=int)
@@ -402,7 +455,16 @@ def build_parser():
     ensure.add_argument("--description", default="")
     ensure.set_defaults(run=cmd_label_ensure)
 
+    label.add_parser("list").set_defaults(run=cmd_label_list)
+
     sub.add_parser("collaborators").set_defaults(run=cmd_collaborators)
+
+    clean = sub.add_parser("cleanup", help="what is already resolved, and the label facts")
+    side = clean.add_mutually_exclusive_group()
+    side.add_argument("--issues", action="store_true")
+    side.add_argument("--pulls", action="store_true")
+    clean.add_argument("numbers", nargs="*", type=int, metavar="N")
+    clean.set_defaults(run=cmd_cleanup)
 
     api = sub.add_parser("api", help="raw REST call; {repo} expands to owner/repo")
     api.add_argument("endpoint")
