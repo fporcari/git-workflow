@@ -438,6 +438,10 @@ class GitHubProvider(Provider):
             if "404" not in str(exc):
                 raise
 
+    def labels(self, repo):
+        return [{"name": label["name"], "description": label.get("description") or ""}
+                for label in self._rest("repos/%s/labels?per_page=100" % repo, paginate=True)]
+
     def add_reviewers(self, repo, n, who):
         self._rest("repos/%s/pulls/%s/requested_reviewers" % (repo, n), "POST",
                    body={"reviewers": list(who)})
@@ -457,6 +461,11 @@ class GitHubProvider(Provider):
         made = self.comment(repo, n, body)
         self._rest("repos/%s/issues/%s" % (repo, n), "PATCH",
                    body={"state": "closed", "state_reason": "completed"})
+        return made
+
+    def pr_close(self, repo, n, body):
+        made = self.comment(repo, n, body)
+        self._rest("repos/%s/pulls/%s" % (repo, n), "PATCH", body={"state": "closed"})
         return made
 
     def review(self, repo, n, event, body, commit):

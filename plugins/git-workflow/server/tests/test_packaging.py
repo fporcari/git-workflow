@@ -212,6 +212,24 @@ class Packaging(unittest.TestCase):
             self.assertIn("**Proposta** ·", text, name)
             self.assertIn("code fence", text, name)
 
+    def test_the_cleanup_is_explicit_and_writes_only_what_was_approved(self):
+        """It closes and relabels on the forge: nothing starts it by itself,
+        every candidate is read before it is proposed, and somebody else's
+        PR is never closed on the facts alone."""
+        skill = (PLUGIN / "skills" / "git-cleanup" / "SKILL.md").read_text()
+        self.assertIn("disable-model-invocation: true", skill)
+        self.assertLess(skill.index("git fetch origin --prune"), skill.index("bin/gw cleanup"))
+        self.assertLess(skill.index("## Step 2"), skill.index("## Step 4 — One proposal"))
+        self.assertLess(skill.index("## Step 4 — One proposal"), skill.index("gw issue close <n>"))
+        self.assertIn("**Read every candidate before proposing it.**", skill)
+        self.assertIn("An `in_trial` issue is never proposed for closing", skill)
+        self.assertIn("the row never says close", skill)
+        self.assertIn("The rules are the repository's, never this skill's", skill)
+        self.assertNotIn("gw pr merge", skill)
+        self.assertTrue((PLUGIN / "evals" / "git-cleanup-not-auto").is_dir())
+        gw = (PLUGIN / "server" / "gw.py").read_text()
+        self.assertIn('"--theirs"', gw)
+
     def test_the_release_is_explicit_gated_and_never_squashed(self):
         """A squash would leave every included PR open, and a protection
         that asks for an approval is named before the release is built."""

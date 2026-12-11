@@ -1,0 +1,4 @@
+interface:
+  display_name: "Git Cleanup"
+  short_description: "Find resolved issues and PRs and stale labels, then fix what you approve."
+  default_prompt: "Use $git-cleanup on this repository."

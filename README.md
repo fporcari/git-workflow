@@ -1,7 +1,7 @@
 # git-workflow
 
 A plugin for Claude Code and Codex for working a repository's pull requests
-and issues as a queue: thirteen shared skills and a local dashboard server with no
+and issues as a queue: fourteen shared skills and a local dashboard server with no
 dependencies outside the Python standard library.
 
 The shape of the whole thing is one idea: **fetch paints facts; an explicit
@@ -148,6 +148,12 @@ listeners to use the new routing protocol.
 |---|---|
 | **`pr-triage`** | Every open PR you are involved in, split into five blocks by the kind of work each needs: mergeable now, trivial action, reviews you owe, people to chase (grouped per person, ready to paste), and the calls only you can make. Each row carries number, date, author, what it is, what is to be done, and whether `pr-loop` would handle it unattended — read from the provider's fields, never by reading diffs. Hands over to `pr-loop`. |
 | **`issue-triage`** | The ten most recent open issues nobody has looked at yet, each with an urgency band and its one-line reason, the issues it is better worked after, and a proposed resolution order that honours those dependencies; classified DEFECT / REQUEST / QUESTION / DOCS, with existing branches and PRs cross-checked. Its most valuable find is finished work sitting on a branch with no PR. The filter and the cross-check are the desk's; what it writes back is per issue — the position in the order, the urgency and why, the `after` list, the verified type, the finding, and the date that lets the desk tell a fresh reading from an overtaken one. `issue-loop` takes that order as its queue and treats `after` as an edge. Takes `batch=N` and `mine`. |
+
+### Make the queue true — before planning on it
+
+| skill | what it does |
+|---|---|
+| **`git-cleanup`** | Explicit only. Finds what is already resolved and which labels no longer say the truth, over every open issue and PR (or the numbers named, or one side with `issue` / `pr`). The facts are computed, not read by a model: an issue a merged PR closes on the default branch, a PR whose merge would change nothing on its base (the squash case), a PR whose issues are all closed, two labels of one scoped group, a title naming a type no label carries. The model reads each candidate before proposing it — an issue reopened on purpose stays open — and checks the labels against the repository's own rules. One numbered table with the evidence per row, one answer (`1,3 vai; 2 no`), then only the approved rows are written and read back. `deep` also runs `issue-analyze` on the issues no PR touches. Never merges, never closes somebody else's PR on its own, never closes an issue that waits for a release. |
 
 ### Work the queue — the loops
 
@@ -371,13 +377,15 @@ instead of `gh`, so a skill written once runs on GitHub and Forgejo:
 ```
 gw whoami · repo info · repo default-branch · collaborators
 gw pr list [--state] [--mine] · pr view <n> · pr reviews <n> · pr diff <n> [--name-only]
-gw issue list · issue view <n>
+gw issue list · issue view <n> · label list
+gw cleanup [--issues | --pulls] [N]...             # git-cleanup's facts: resolved, empty, superseded, label hints
 gw issue create --title T --body-file F [--label L] [--assignee @me]
 gw pr create --title T --body-file F --head BRANCH [--base B] [--draft] [--label L] [--assignee @me] [--reviewer L]
 gw pr edit <n> --add-reviewer L · pr comment <n> --body-file F · issue edit · issue comment
+gw issue edit|pr edit <n> [--add-label L] [--remove-label L]
 gw pr merge <n> [--squash] [--delete-branch] · pr verified <n> --sha SHA
 gw pr review <n> --approve|--request-changes --commit SHA [--body-file F]
-gw issue close <n> --body-file F
+gw issue close <n> --body-file F · pr close <n> --body-file F [--theirs]
 gw label ensure NAME [--color HEX] [--description D]
 gw api <endpoint> [-X METHOD] [-f k=v] [-F k=json]   # {repo} expands to owner/repo
 ```
@@ -390,7 +398,9 @@ back and reports the state of every issue its body closes. `-f` sends a
 string, `-F` a JSON value — a form field typed as a bool refuses the string.
 `pr review` reviews the head you read or nothing (a moved head, your own PR,
 an empty motivation are refused), and `pr review` and `issue close` refuse a
-text that credits a tool. There is no verb that rewrites a PR body.
+text that credits a tool. `pr close` closes unmerged with the comment that
+says why, and refuses somebody else's PR without `--theirs`. There is no
+verb that rewrites a PR body.
 
 ## Tests
 
@@ -408,6 +418,20 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## A queue that says the truth — 0.75.0
+
+`git-cleanup` is the fourteenth skill, the step before choosing what goes in
+a release: it finds the issues and pull requests that are already resolved
+and the labels that no longer hold, and writes only what one answer
+approves. `gw cleanup` computes the facts (`server/cleanup.py`): a merged PR
+that closes an open issue, on the default branch or already released; a PR
+whose merge would leave its base as it is, read with `git merge-tree` so a
+squash does not hide it; a PR whose issues are all closed, with the PRs that
+closed them. `gw` learns to take a label off (`--remove-label`), to list
+the labels with their descriptions and to close a pull request with its
+reason. On Forgejo a label of the organization is now found when adding and
+removing, where the token can read it.
 
 ## A desk for the project — 0.74.0
 

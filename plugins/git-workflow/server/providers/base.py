@@ -251,6 +251,11 @@ class Provider:
         """Drop one label. Silent when the item does not carry it."""
         raise NotImplementedError
 
+    def labels(self, repo):
+        """[{name, description}] of every label an item of the repo can
+        carry, the organization's included where the service has them."""
+        raise NotImplementedError
+
     def add_reviewers(self, repo, n, who):
         raise NotImplementedError
 
@@ -271,6 +276,11 @@ class Provider:
     def issue_close(self, repo, n, body):
         """Comment `body` on issue `n`, then close it as completed. {url} of
         the comment."""
+        raise NotImplementedError
+
+    def pr_close(self, repo, n, body):
+        """Comment `body` on pull request `n`, then close it unmerged. {url}
+        of the comment. The branch stays: deleting it is its author's."""
         raise NotImplementedError
 
     def review(self, repo, n, event, body, commit):

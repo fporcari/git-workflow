@@ -333,6 +333,57 @@ class FixtureVerbsTest(unittest.TestCase):
                 self.assertIn(why, err)
                 close.assert_not_called()
 
+    def test_a_label_comes_off_the_way_it_goes_on(self):
+        for kind, n in (("issue", "3"), ("pr", "7")):
+            with self.subTest(kind=kind), \
+                    mock.patch("providers.fixture.FixtureProvider.add_labels") as add, \
+                    mock.patch("providers.fixture.FixtureProvider.remove_label") as remove:
+                self.verb(kind, "edit", n, "--add-label", "enhancement",
+                          "--remove-label", "bug", "--remove-label", "stale")
+                self.assertEqual(add.call_args.args[1:], (int(n), ["enhancement"]))
+                self.assertEqual([c.args[1:] for c in remove.call_args_list],
+                                 [(int(n), "bug"), (int(n), "stale")])
+
+    def test_a_pr_closes_with_its_reason_and_only_when_it_is_the_users_call(self):
+        with mock.patch("providers.fixture.FixtureProvider.pr_close",
+                        return_value={"url": "u"}) as close:
+            made = self.verb("pr", "close", "7", "--body", "Superseded by #9.")
+            self.assertEqual(made, {"n": 7, "state": "closed", "url": "u"})
+            self.assertEqual(close.call_args.args[1:], (7, "Superseded by #9."))
+            self.verb("pr", "close", "8", "--body", "Agreed with carol.", "--theirs")
+            self.assertEqual(close.call_count, 2)
+        for argv, why in ((("7", "--body", " "), "comment"),
+                          (("7", "--body", "Stale. Generated with a tool"), "which tool"),
+                          (("8", "--body", "Stale."), "carol's")):
+            with self.subTest(argv=argv), mock.patch(
+                    "providers.fixture.FixtureProvider.pr_close") as close:
+                code, out, err = run(*self.R, "pr", "close", *argv)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(why, err)
+                close.assert_not_called()
+        with mock.patch("providers.fixture.FixtureProvider.pr_detail",
+                        return_value={"state": "merged", "author": "alice"}):
+            code, out, err = run(*self.R, "pr", "close", "7", "--body", "Stale.")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to close", err)
+
+    def test_cleanup_reads_both_sides_and_the_labels(self):
+        links = {"open": [], "merged": [{"n": 5, "base": "main", "closes": [{"issue": 3}]}]}
+        with mock.patch("providers.fixture.FixtureProvider.pull_links", return_value=links), \
+                mock.patch("providers.fixture.FixtureProvider.labels",
+                           return_value=[{"name": "bug", "description": "a defect"}]):
+            self.assertEqual(self.verb("label", "list"), [{"name": "bug", "description": "a defect"}])
+            got = self.verb("cleanup")
+            only = self.verb("cleanup", "--pulls", "7")
+        self.assertEqual((got["default"], got["me"], got["clone"]), ("main", "alice", False))
+        self.assertEqual([(i["n"], i["state"], i["open_prs"]) for i in got["issues"]],
+                         [(3, "fixed", [7])])
+        self.assertEqual([(p["n"], p["mine"], p["state"]) for p in got["pulls"]],
+                         [(7, True, "open"), (8, False, "open")])
+        self.assertEqual(got["labels"], [{"name": "bug", "description": "a defect",
+                                          "issues": 1, "pulls": 1}])
+        self.assertEqual((only["issues"], [p["n"] for p in only["pulls"]]), ([], [7]))
+
     def test_squash_is_the_callers_reading_and_reaches_the_provider(self):
         with mock.patch("providers.fixture.FixtureProvider.merge") as merge:
             merge.return_value = {"state": "merged", "merge": "MERGED", "closes": []}
@@ -454,6 +505,23 @@ class GitHubShapeTest(unittest.TestCase):
         self.assertEqual(body, {"event": "REQUEST_CHANGES", "commit_id": "abc",
                                 "body": "Split it."})
         self.assertEqual(made, {"url": "https://x/pull/12#review"})
+
+    def test_a_pr_close_and_the_label_list_speak_github(self):
+        calls = []
+
+        def gh(*args, **kw):
+            calls.append((args, kw.get("stdin")))
+            if "/labels?" in args[1]:
+                return json.dumps([[{"name": "bug", "description": None}]])
+            return json.dumps({"html_url": "https://x/pull/12#c"})
+
+        with mock.patch("providers.github._gh", side_effect=gh):
+            made = GitHubProvider().pr_close("acme/widgets", 12, "Superseded by #14.")
+            labels = GitHubProvider().labels("acme/widgets")
+        self.assertEqual(made, {"url": "https://x/pull/12#c"})
+        self.assertEqual(calls[1][0][:4], ("api", "repos/acme/widgets/pulls/12", "-X", "PATCH"))
+        self.assertEqual(json.loads(calls[1][1]), {"state": "closed"})
+        self.assertEqual(labels, [{"name": "bug", "description": ""}])
 
     def test_issue_comments_include_later_pages(self):
         def gh(*args):
@@ -592,6 +660,55 @@ class ForgejoShapeTest(unittest.TestCase):
                          [("POST", "/repos/acme/widgets/issues/4/comments"),
                           ("PATCH", "/repos/acme/widgets/issues/4")])
         self.assertEqual(sent[1][2], {"state": "closed"})
+
+    def test_a_pr_close_comments_then_closes_the_pull(self):
+        p = self.provider()
+        sent = []
+
+        def record(path, method="GET", params=None, fields=None, accept=None):
+            sent.append((method, path, fields))
+            return json.dumps({"html_url": "https://hub/pulls/12#c"})
+        with mock.patch.object(ForgejoProvider, "_request", side_effect=record):
+            made = p.pr_close("acme/widgets", 12, "Superseded by #14.")
+        self.assertEqual(made, {"url": "https://hub/pulls/12#c"})
+        self.assertEqual(sent, [
+            ("POST", "/repos/acme/widgets/issues/12/comments", {"body": "Superseded by #14."}),
+            ("PATCH", "/repos/acme/widgets/pulls/12", {"state": "closed"})])
+
+    def test_labels_are_the_repository_s_and_its_organization_s(self):
+        """An item carries either kind, so a label is found, added and
+        removed whichever it is; a user-owned repository has no
+        organization, and that is not an error."""
+        p = self.provider()
+        sent = []
+
+        def request(path, method="GET", params=None, fields=None, accept=None):
+            sent.append((method, path))
+            if path == "/repos/acme/widgets/labels":
+                return json.dumps([{"id": 7, "name": "bug", "description": "a defect"}])
+            if path == "/orgs/acme/labels":
+                return json.dumps([{"id": 90, "name": "wave/T1"}])
+            if path == "/repos/acme/widgets/issues/4/labels" and method == "GET":
+                return json.dumps([{"id": 90, "name": "wave/T1"}])
+            return ""
+
+        with mock.patch.object(ForgejoProvider, "_request", side_effect=request):
+            self.assertEqual(p.labels("acme/widgets"),
+                             [{"name": "bug", "description": "a defect"},
+                              {"name": "wave/T1", "description": ""}])
+            p.remove_label("acme/widgets", 4, "wave/T1")
+            p.remove_label("acme/widgets", 4, "bug")
+        self.assertEqual([s for s in sent if s[0] == "DELETE"],
+                         [("DELETE", "/repos/acme/widgets/issues/4/labels/90")])
+
+        for code in (403, 404):
+            def no_org(path, method="GET", params=None, fields=None, accept=None):
+                if path.startswith("/orgs/"):
+                    raise RuntimeError("forgejo GET %s failed: HTTP %s" % (path, code))
+                return json.dumps([{"id": 7, "name": "bug"}])
+            with self.subTest(code=code), \
+                    mock.patch.object(ForgejoProvider, "_request", side_effect=no_org):
+                self.assertEqual([label["name"] for label in p.labels("alice/notes")], ["bug"])
 
     def test_a_review_uses_forgejos_event_names(self):
         p = self.provider()
@@ -765,10 +882,11 @@ class ForgejoShapeTest(unittest.TestCase):
             p.label_ensure("acme/widgets", "new", "5319E7", "d")
             with self.assertRaises(RuntimeError):
                 p.add_labels("acme/widgets", 13, ["missing"])
-        self.assertEqual(calls[0], ("POST", "/repos/acme/widgets/pulls",
-                                    {"title": "WIP: t", "body": "b", "head": "fix/3", "base": "main"}))
-        self.assertEqual(calls[2], ("POST", "/repos/acme/widgets/issues/13/labels", {"labels": [7]}))
-        self.assertEqual(calls[4], ("PATCH", "/repos/acme/widgets/pulls/13", {"assignees": ["alice", "bob"]}))
+        writes = [c for c in calls if c[0] != "GET"]
+        self.assertEqual(writes[0], ("POST", "/repos/acme/widgets/pulls",
+                                     {"title": "WIP: t", "body": "b", "head": "fix/3", "base": "main"}))
+        self.assertEqual(writes[1], ("POST", "/repos/acme/widgets/issues/13/labels", {"labels": [7]}))
+        self.assertEqual(writes[2], ("PATCH", "/repos/acme/widgets/pulls/13", {"assignees": ["alice", "bob"]}))
         posts = [c for c in calls if c[0] == "POST" and c[1] == "/repos/acme/widgets/labels"]
         self.assertEqual(posts, [("POST", "/repos/acme/widgets/labels",
                                   {"name": "new", "color": "#5319E7", "description": "d"})])
