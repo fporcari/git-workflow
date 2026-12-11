@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regia</title>
+<meta name="claude:search" content="Regia di progetto: stato dei flussi di lavoro, domande aperte, issue e pull request, cernita della prossima release, collaudo, storia delle consegne. Ha una zona di documenti condivisi e una chat con Claude che propone nuove issue da confermare.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* LAYOUT: a control desk. Fixed strip with tabs, one working area (grid on top or left, detail beside it), chat drawer on the right. */
+:root{
+  color-scheme:light;
+  --bg:#f4f7f5; --panel:#ffffff; --zone:#e9efec; --line:#d5ded9; --ink:#15211c; --mute:#5a6b64;
+  --accent:#1c6b58; --accent-ink:#ffffff;
+  --ok:#2c7a4b; --run:#2a67a8; --wait:#a86f14; --stop:#ad3a3a; --idle:#75827c;
+  --display:'Bricolage Grotesque','IBM Plex Sans',system-ui,sans-serif;
+  --body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --bg:#0f1513; --panel:#151c19; --zone:#1b2420; --line:#2a3631; --ink:#e2ebe6; --mute:#93a49c;
+  --accent:#5cc0a5; --accent-ink:#062920;
+  --ok:#6fcf97; --run:#7fb3ec; --wait:#e2b45a; --stop:#f08c82; --idle:#8a9992;
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f1513; --panel:#151c19; --zone:#1b2420; --line:#2a3631; --ink:#e2ebe6; --mute:#93a49c;
+  --accent:#5cc0a5; --accent-ink:#062920;
+  --ok:#6fcf97; --run:#7fb3ec; --wait:#e2b45a; --stop:#f08c82; --idle:#8a9992;
+}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);display:flex;flex-direction:column;overflow:hidden}
+h1,h2,h3{font-family:var(--display);font-weight:600;letter-spacing:-.01em;text-wrap:balance;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.92em}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.m{color:var(--mute);font-size:13px}
+
+/* strip */
+.strip{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:6px 16px;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 1px 6px rgb(0 0 0 / .05)}
+.brand{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.brand h1{font-size:19px}
+.brand span{font-size:12px;color:var(--mute)}
+.tabs{display:flex;flex:1 1 320px;min-width:0;overflow-x:auto;gap:2px}
+.tabs button{flex:none;border:0;background:none;padding:10px 8px;min-height:40px;font-weight:500;font-size:14px;color:var(--mute);border-bottom:2px solid transparent}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tabs .cnt{display:inline-block;margin-left:5px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--wait);color:var(--panel);font-size:11px;font-weight:600;text-align:center}
+.search{position:relative;flex:0 1 200px}
+.search input{width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+.hres{position:absolute;z-index:40;right:0;top:calc(100% + 4px);width:min(560px,92vw);max-height:60vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgb(0 0 0 / .2)}
+.hres button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:8px 12px}
+.hres button:hover,.hres button:focus-visible{background:var(--zone);outline:none}
+.hres i{font-style:normal;font-size:12px;color:var(--mute);margin-right:8px}
+.hres p{margin:0;padding:10px 12px;color:var(--mute)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 12px;min-height:34px;font-weight:500;font-size:13.5px;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.warn{border-color:var(--stop);color:var(--stop)}
+.btn[disabled]{opacity:.5;cursor:default}
+.cloud{font-size:12px;color:var(--mute);white-space:nowrap}
+.cloud::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--idle);margin-right:5px}
+.cloud.on::before{background:var(--ok)}.cloud.off::before{background:var(--stop)}
+
+/* work area */
+.desk{flex:1 1 auto;min-height:0;display:flex}
+main{flex:1 1 auto;min-height:0;container-type:inline-size;overflow:hidden}
+[data-view]{display:none;height:100%}
+[data-view].on{display:flex;flex-direction:column}
+.pad{padding:14px 16px;overflow:auto;height:100%}
+.vhead{flex:none;display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;padding:10px 16px 8px}
+.vhead h2{font-size:19px}
+.vhead p{margin:0;flex:1 1 300px}
+.sub{display:flex;gap:6px;flex-wrap:wrap}
+.sub button{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:500;min-height:32px}
+.sub button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.sub .sc{opacity:.65;margin-left:5px;font-size:12px}
+.filt{min-height:32px;padding:4px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);width:230px}
+.split{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr);gap:10px;padding:0 16px 14px}
+@container (min-width:980px){.split{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
+.list,.detail{border:1px solid var(--line);background:var(--panel);border-radius:8px;overflow:auto}
+.detail{padding:12px 14px}
+.detail h3{font-size:17px;margin-bottom:2px}
+.detail .acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.grid{width:100%;border-collapse:collapse;font-size:13.5px}
+.grid th{position:sticky;top:0;z-index:1;background:var(--panel);text-align:left;font-size:12px;font-weight:600;color:var(--mute);padding:6px 9px;border-bottom:1px solid var(--line)}
+.grid td{padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.grid .n{font-family:var(--mono);font-size:12.5px;white-space:nowrap;color:var(--mute);font-variant-numeric:tabular-nums}
+.grid .t{font-weight:500;min-width:200px}
+#igrid .t{width:52%}
+.grid .nw{white-space:nowrap}
+.grid tr.gh td{background:var(--zone);font-size:12px;font-weight:600;color:var(--mute);padding:4px 9px}
+.row{cursor:pointer}
+.row:hover td{background:var(--zone)}
+.row.sel td{background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.row.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.chip{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;border:1.5px solid currentColor;white-space:nowrap}
+.s-ok{color:var(--ok)}.s-run{color:var(--run)}.s-wait{color:var(--wait)}.s-stop{color:var(--stop)}.s-idle{color:var(--idle)}
+.lab{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;background:var(--zone);border:1px solid var(--line);margin:0 3px 2px 0;white-space:nowrap}
+.rich{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.55;max-width:75ch}
+.rich code{background:var(--zone);padding:0 3px;border-radius:3px}
+.empty{padding:18px;color:var(--mute)}
+
+/* today */
+.hero .kick{font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);margin:0}
+.hero h2{font-size:clamp(26px,3.4cqi,40px);line-height:1.1;margin:4px 0 8px;max-width:26ch}
+.hero p{margin:0 0 6px;max-width:92ch}
+.crit{border-left:3px solid var(--wait);padding:6px 12px;background:var(--panel);border-radius:0 6px 6px 0;font-size:14px;max-width:110ch}
+.sect{font:600 15px var(--display);margin:22px 0 8px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.waves{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:8px;overflow-x:auto;padding-bottom:4px}
+.wave{background:var(--zone);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:7px;min-height:120px}
+.wave h3{font-size:13px;display:flex;justify-content:space-between;gap:6px}
+.wave h3 small{font:400 12px var(--body);color:var(--mute)}
+.wf{display:block;width:100%;text-align:left;border:1px solid var(--line);border-left:4px solid var(--idle);border-radius:6px;background:var(--panel);padding:7px 9px}
+.wf b{display:block;font-size:13.5px;font-weight:600}
+.wf>span:not(.chip){display:block;font-size:12px;color:var(--mute)}
+.wf .chip{margin-top:5px}
+.wf.s-ok{border-left-color:var(--ok)}.wf.s-run{border-left-color:var(--run)}.wf.s-wait{border-left-color:var(--wait)}.wf.s-stop{border-left-color:var(--stop)}
+.wf b{color:var(--ink)}
+.wf.sel{outline:2px solid var(--accent);outline-offset:1px}
+.wf.dep{box-shadow:0 0 0 2px var(--wait)}.wf.nxt{box-shadow:0 0 0 2px var(--run)}
+.wfd{margin-top:10px;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:12px 14px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.who{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.who li{display:flex;gap:10px;align-items:baseline;padding:8px 2px;border-bottom:1px solid var(--line)}
+.who b{font:600 22px var(--display);min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.who button{border:0;background:none;padding:0;text-align:left;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.who small{display:block;color:var(--mute);font-size:12.5px}
+.news{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.news li{display:grid;grid-template-columns:86px 1fr;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.news .d{color:var(--mute);font-size:12.5px;font-family:var(--mono)}
+.news .nw{display:inline-block;margin-right:6px;padding:0 6px;border-radius:4px;background:var(--wait);color:var(--panel);font-size:11px;font-weight:600}
+.chart svg{display:block;width:100%;height:auto}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--mute);margin-top:4px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+/* forms */
+.fld{display:flex;flex-direction:column;gap:3px;margin:8px 0;font-size:12.5px;color:var(--mute)}
+.fld input,.fld select,.fld textarea{padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font-size:14px}
+.fld textarea{min-height:120px;resize:vertical;font-family:var(--body)}
+.labs{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px}
+.labs label{display:inline-flex;gap:4px;align-items:center}
+.msg{font-size:13px;color:var(--mute)}
+.msg.err{color:var(--stop)}
+.drop{border:1.5px dashed var(--line);border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel)}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.steps{display:grid;gap:10px;max-width:980px}
+.step{border:1px solid var(--line);border-left:4px solid var(--idle);background:var(--panel);border-radius:8px;padding:10px 14px}
+.step.ok{border-left-color:var(--ok)}.step.ko{border-left-color:var(--stop)}.step.na{border-left-color:var(--idle)}
+.step h3{font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.step p{margin:5px 0;font-size:14px;max-width:85ch}
+.cmd{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.cmd pre{flex:1;margin:0;padding:8px 10px;background:var(--zone);border-radius:6px;font:12.5px/1.5 var(--mono);overflow-x:auto;white-space:pre}
+
+/* chat */
+.chat{flex:none;width:min(400px,100vw);display:none;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);min-height:0}
+.chat.on{display:flex}
+.chead{flex:none;display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.chead b{font:600 15px var(--display);flex:1}
+.cmode{flex:none;padding:4px 12px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line);background:var(--bg)}
+.clog{flex:1 1 auto;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.bub{max-width:94%;padding:8px 11px;border-radius:10px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.bub.u{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:3px}
+.bub.a{align-self:flex-start;background:var(--zone);border-bottom-left-radius:3px}
+.bub.e{align-self:flex-start;border:1px solid var(--stop);color:var(--stop)}
+.bub code{background:color-mix(in srgb,currentColor 12%,transparent);padding:0 3px;border-radius:3px}
+.prop{align-self:flex-start;border:1px solid var(--line);border-left:4px solid var(--wait);border-radius:6px;padding:6px 10px;font-size:13px;background:var(--panel)}
+.prop button{border:0;background:none;color:var(--accent);padding:0;text-decoration:underline}
+.quick{flex:none;display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}
+.quick button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 10px;font-size:12.5px}
+.att{flex:none;padding:0 12px 6px;font-size:12.5px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.att button{border:0;background:none;color:var(--stop);padding:0 2px}
+.cform{flex:none;display:flex;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--line)}
+.cform textarea{flex:1;min-height:44px;max-height:160px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+
+.toast{position:fixed;left:16px;bottom:16px;z-index:70;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13.5px;box-shadow:0 6px 20px rgb(0 0 0 / .25)}
+@media (max-width:760px){
+  body{overflow:auto;display:block}
+  html,body{height:auto}
+  .desk{display:block}
+  main{overflow:visible}
+  [data-view]{height:auto}
+  .pad{height:auto;overflow:visible}
+  .split{display:block}
+  .list{max-height:52vh;margin-bottom:10px}
+  .chat.on{position:fixed;inset:0;z-index:60;width:100%}
+  .waves{grid-template-columns:repeat(5,220px)}
+}
+.relbar{flex:none;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;padding:0 16px 10px}
+.relbar .gapline{flex:1 1 100%;font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="strip">
+  <div class="brand"><h1 id="ptitle">Regia</h1><span id="asof"></span></div>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button type="button" role="tab" data-tab="oggi">Oggi</button>
+    <button type="button" role="tab" data-tab="decisioni">Decisioni</button>
+    <button type="button" role="tab" data-tab="release">Release</button>
+    <button type="button" role="tab" data-tab="collaudo">Collaudo</button>
+    <button type="button" role="tab" data-tab="issue">Issue e PR</button>
+    <button type="button" role="tab" data-tab="storia">Storia</button>
+    <button type="button" role="tab" data-tab="documenti">Documenti</button>
+    <button type="button" role="tab" data-tab="proposte">Proposte</button>
+    <button type="button" role="tab" data-tab="configura">Configura</button>
+  </nav>
+  <div class="search"><input id="hq" type="search" placeholder="Cerca issue, domande, storia, documenti" aria-label="Cerca in tutta la regia" autocomplete="off"><div id="hres" class="hres" hidden></div></div>
+  <span class="cloud" id="cloud" title="Archivio condiviso dei documenti, delle proposte e delle note">archivio</span>
+  <button type="button" class="btn pri" id="chatbtn" aria-expanded="false">Chat</button>
+</header>
+
+<div class="desk">
+<main id="main">
+  <p id="boot" class="empty">Carico lo stato del progetto…</p>
+
+  <section data-view="oggi"><div class="pad">
+    <div class="hero">
+      <p class="kick" id="okick"></p>
+      <h2 id="obig"></h2>
+      <p id="osub"></p>
+      <p class="crit" id="ocrit" hidden></p>
+    </div>
+    <div class="sect">Flussi di lavoro, in ordine di dipendenza <span class="m">Si leggono da sinistra a destra: un flusso può partire quando sono consegnati quelli da cui dipende. Clicca un flusso: si colorano in ocra quelli che aspetta e in blu quelli che sblocca.</span></div>
+    <div class="waves" id="waves"></div>
+    <p class="m" id="delivered"></p>
+    <div class="wfd" id="wfd" hidden></div>
+    <div class="cols" style="margin-top:20px">
+      <div><div class="sect" style="margin-top:0">A chi tocca</div><ul class="who" id="who"></ul></div>
+      <div><div class="sect" style="margin-top:0">Issue aperte e chiuse per settimana</div><div class="chart" id="chart"></div>
+        <div class="legend"><span><i style="background:var(--idle)"></i>aperte</span><span><i style="background:var(--accent)"></i>chiuse</span></div>
+        <p class="m" id="chartnote"></p></div>
+    </div>
+    <div class="sect">Ultime consegne <span class="m" id="newsnote"></span></div>
+    <ul class="news" id="news"></ul>
+    <p class="m" id="osrc" style="margin-top:18px"></p>
+  </div></section>
+
+  <section data-view="decisioni">
+    <div class="vhead"><h2>Decisioni</h2><p class="m" id="dsum"></p><div class="sub" role="tablist" id="dsub"></div></div>
+    <div class="split"><div class="list"><table class="grid" id="dgrid"></table></div><div class="detail" id="ddet"></div></div>
+  </section>
+
+  <section data-view="release">
+    <div class="vhead"><h2>Release</h2><p class="m" id="rsum"></p><div class="sub" role="tablist" id="rsub"></div><input class="filt" id="rfilt" type="search" placeholder="Filtra per numero o parola" aria-label="Filtra le issue da scegliere"></div>
+    <div class="relbar" id="rbar"></div>
+    <div class="split"><div class="list"><table class="grid" id="rgrid"></table></div><div class="detail" id="rdet"></div></div>
+  </section>
+
+  <section data-view="collaudo">
+    <div class="vhead"><h2>Collaudo</h2><p class="m" id="csum"></p><div class="sub" role="tablist" id="csub"></div></div>
+    <div class="split"><div class="list"><table class="grid" id="cgrid"></table></div><div class="detail" id="cdet"></div></div>
+  </section>
+
+  <section data-view="issue">
+    <div class="vhead"><h2>Issue e PR</h2><div class="sub" role="tablist" id="isub"></div><input class="filt" id="ifilt" type="search" placeholder="Filtra per numero o parola" aria-label="Filtra le issue"><span class="m" id="isum"></span></div>
+    <div class="split"><div class="list"><table class="grid" id="igrid"></table></div><div class="detail" id="idet"></div></div>
+  </section>
+
+  <section data-view="storia">
+    <div class="vhead"><h2>Storia</h2><p class="m" id="ssum"></p><div class="sub" role="tablist" id="ssub"></div></div>
+    <div class="split"><div class="list"><table class="grid" id="sgrid"></table></div><div class="detail" id="sdet"></div></div>
+  </section>
+
+  <section data-view="documenti">
+    <div class="vhead"><h2>Documenti</h2><p class="m">Zona condivisa nel bucket del progetto. Solo documenti di progetto, mai dati personali: la chat invia a Claude il testo di ciò che carichi.</p></div>
+    <div style="padding:0 16px 10px"><div class="drop" id="drop"><input type="file" id="upfile" multiple hidden><button type="button" class="btn pri" id="upbtn">Carica documenti</button><span class="m" id="upmsg"></span></div></div>
+    <div class="split"><div class="list"><table class="grid" id="fgrid"></table></div><div class="detail" id="fdet"></div></div>
+  </section>
+
+  <section data-view="proposte">
+    <div class="vhead"><h2>Proposte di issue</h2><p class="m">La chat lascia qui le bozze. Diventano issue su Forgejo solo dopo la tua conferma, senza assegnatario.</p><button type="button" class="btn" id="pnew">Nuova proposta</button><div class="sub" role="tablist" id="psub"></div></div>
+    <div class="split"><div class="list"><table class="grid" id="pgrid"></table></div><div class="detail" id="pdet"></div></div>
+  </section>
+
+  <section data-view="configura"><div class="pad">
+    <div class="vhead" style="padding:0 0 10px"><h2>Configura</h2><p class="m">Leggere funziona ovunque. Caricare documenti, parlare con il Claude locale e creare issue richiedono l'app installata e tre strumenti sul tuo computer.</p><button type="button" class="btn" id="recheck">Ricontrolla</button></div>
+    <div class="steps" id="steps"></div>
+  </div></section>
+</main>
+
+<aside class="chat" id="chat" aria-label="Chat con Claude">
+  <div class="chead"><b>Chat di progetto</b><button type="button" class="btn" id="cnew">Nuova</button><button type="button" class="btn" id="cclose" aria-label="Chiudi la chat">Chiudi</button></div>
+  <div class="cmode" id="cmode"></div>
+  <div class="clog" id="clog" aria-live="polite"></div>
+  <div class="quick" id="quick"></div>
+  <div class="att" id="att" hidden></div>
+  <form class="cform" id="cform"><textarea id="cin" placeholder="Chiedi dello stato, o di proporre issue da un documento" aria-label="Messaggio per Claude"></textarea><button type="submit" class="btn pri" id="csend">Invia</button></form>
+</aside>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+(async()=>{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const fmtD=(iso,o)=>{if(!iso)return '';const d=new Date(iso.length===10?iso+'T12:00:00':iso);return isNaN(d)?iso:d.toLocaleDateString('it-IT',o||{day:'numeric',month:'short'})};
+const fmtDL=iso=>fmtD(iso,{day:'numeric',month:'long',year:'numeric'});
+const nowIso=()=>new Date().toISOString();
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- snapshot ---------- */
+let D;
+try{const r=await fetch('data.json');if(!r.ok)throw new Error('HTTP '+r.status);D=await r.json()}
+catch(e){$('boot').textContent='Lo stato del progetto non si carica ('+e.message+'). Riapri la pagina.';return}
+$('boot').remove();
+let C=null;try{const r=await fetch('collaudo.json');if(r.ok){const j=await r.json();if(j&&Array.isArray(j.prove)&&Array.isArray(j.osservazioni))C=j}}catch(e){}
+const M=D.meta,ISSUE_URL=n=>`${M.host}/${M.repo}/issues/${n}`;
+const LB=Object.assign({workflow:'workflow',blocked:'blocked',question:'question',testing:'',review:'',staged:'',release:'release',wave:'wave/'},M.labels||{}),has=(i,l)=>!!l&&(i.labels||[]).includes(l);
+const CL=M.client||'cliente',CLU=CL[0].toUpperCase()+CL.slice(1),ROAD=M.roadmap||'README.md',LK='regia.'+M.repo+'.',BROOT=(M.bucket||'').replace(/^(s3:\/\/[^/]+\/).*$/,'$1');
+const S={view:'oggi',sel:{},docs:[],drafts:[],dec:{},wf:{},selx:{},giro:[],rel:null,live:null,names:{},canWrite:true,chat:[],sid:null,busy:false,attach:null,
+ f:{dec:'aperte',issue:'tutte',storia:'registro',prop:'bozze',q:'',rel:'cernita',rq:'',col:'giro'},env:{state:'wait',tools:{},repo:ls.get(LK+'repo')||'',tea:false,aws:false,perm:''}};
+let db=null,user=null,uid=null,desktop=null,sample=null;
+
+const openIssues=()=>(S.live&&S.live.at>M.at&&Array.isArray(S.live.v)?S.live.v:D.issues);
+const allItems=()=>openIssues().map(i=>({...i,kind:'issue'})).concat(D.prs.map(p=>({...p,kind:'pr'})));
+const titleOf=n=>{const i=allItems().find(x=>x.n===n)||D.closed.find(x=>x.n===n);return i?i.title:''};
+const linkify=html=>html.replace(/(https:\/\/[^\s<)]+[^\s<).,;])/g,'<a href="$1">$1</a>').replace(/(^|[\s(>])#(\d{1,4})\b/g,(m,p,n)=>`${p}<a href="${ISSUE_URL(n)}" title="${esc(titleOf(+n))}">#${n}</a>`);
+const rich=t=>linkify(esc(t||'').replace(/^#{1,4}\s+(.+)$/gm,'<b>$1</b>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>'));
+const chip=(cls,t)=>`<span class="chip s-${cls}">${esc(t)}</span>`;
+const labs=a=>(a||[]).map(l=>`<span class="lab">${esc(l)}</span>`).join('');
+const who=id=>id?(S.names[id]||'…'):'';
+
+/* ---------- workflows ---------- */
+const WST={ok:['ok','Consegnato'],run:['run','In corso'],wait:['wait','Aspetta il '+CL],todo:['idle','Da iniziare'],stop:['stop','Fermo']};
+const wfAuto=w=>{if(w.state==='closed')return 'ok';if(has(w,LB.blocked))return 'wait';
+ const days=w.last?(Date.now()-new Date(w.last))/864e5:1e9;return w.entries>=2&&days<75?'run':'todo'};
+const wfState=w=>{const o=S.wf[w.n];return o&&WST[o.status]?o.status:wfAuto(w)};
+const WF=D.workflows,wfBy=n=>WF.find(w=>w.n===n),wfName=n=>{const w=wfBy(n);return w?(w.code?w.code+' ':'')+w.name:'#'+n};
+const flows=()=>WF.filter(w=>!M.decision_wave||w.wave!==M.decision_wave);
+const dependents=n=>WF.filter(w=>w.deps.includes(n)).map(w=>w.n);
+
+/* ---------- decisions ---------- */
+const DST={aperta:['stop','Da chiedere'],chiesta:['wait','Chiesta, attendo'],risposta:['run','Risposta ricevuta'],decisa:['ok','Decisa']};
+const decRows=()=>{const used=new Set(D.decisions.flatMap(d=>d.refs.concat(d.blocks)));
+ const extra=openIssues().filter(i=>!has(i,LB.workflow)&&(has(i,LB.question)||has(i,LB.blocked))&&!used.has(i.n))
+  .map(i=>({id:'i'+i.n,k:'#'+i.n,title:i.title.replace(/^\[QUESTION\]\s*/,''),text:i.body||'',refs:[i.n],blocks:[],issue:true}));
+ return D.decisions.concat(extra)};
+const decState=d=>{const o=S.dec[d.id];return o&&DST[o.status]?o.status:'aperta'};
+
+/* ---------- views: today ---------- */
+function renderOggi(){
+ const F=flows(),st=F.map(wfState),cnt=k=>st.filter(x=>x===k).length,open=F.filter(w=>wfState(w)!=='ok');
+ const days=Math.round((new Date(M.at)-new Date(M.first_commit))/864e5),I=openIssues();
+ $('ptitle').textContent=M.title||'Regia di '+M.name;$('asof').textContent='stato al '+fmtD(M.at,{day:'numeric',month:'long'});
+ $('okick').textContent=`${M.name} · ${fmtDL(M.at)} · giorno ${days} dal primo commit`;
+ const nw=cnt('wait');
+ $('obig').textContent=!WF.length?`${I.length} issue aperte, ${D.prs.length} PR aperte`:nw?`${nw} flussi su ${open.length} aperti aspettano una risposta del ${CL}`:`${cnt('run')} flussi in corso su ${open.length} aperti`;
+ const run=F.filter(w=>wfState(w)==='run').map(w=>wfName(w.n)),un=I.filter(i=>!i.assignees.length).length,rel=D.releases[0];
+ $('osub').textContent=(WF.length?`In corso: ${run.length?run.join(', '):'nessun flusso'}. Da iniziare: ${cnt('todo')}. Consegnati: ${cnt('ok')+D.delivered.length}. `:'')+
+  `${I.length} issue aperte, ${un} senza assegnatario; ${D.prs.length} PR aperte. `+(rel?`Ultima release su ${DEFB} il ${fmtD(rel.date,{day:'numeric',month:'long'})}.`:'')+(chosen().length?` Per la prossima: ${chosen().length} issue scelte.`:'');
+ if(M.critical){$('ocrit').hidden=false;$('ocrit').innerHTML=rich(M.critical)}
+ const waves=(D.waves||[]).map(m=>m.key);if(WF.some(w=>!waves.includes(w.wave)))waves.push('');
+ $('waves').hidden=$('waves').previousElementSibling.hidden=!WF.length;$('waves').style.gridTemplateColumns='repeat('+Math.max(1,waves.length)+',minmax(170px,1fr))';
+ $('waves').innerHTML=waves.map(t=>{const ms=(D.waves||[]).find(m=>m.key===t);const ws=WF.filter(w=>t?w.wave===t:!waves.includes(w.wave));
+  return `<div class="wave"><h3>${esc(ms?ms.title:t||'Flussi')}<small>${ms?ms.open+' aperte, '+ms.closed+' chiuse':''}</small></h3>${ws.map(w=>{const s=wfState(w),[c,l]=WST[s];
+   const dp=w.deps.map(wfName).join(', ')||(/tutte/.test(w.deps_text)?'tutte le funzionali':'');
+   return `<button type="button" class="wf s-${c}" data-wf="${w.n}"><b>${esc(w.code||'#'+w.n)} ${esc(w.name)}</b>${dp?`<span>aspetta: ${esc(dp)}</span>`:''}${w.asks.length?`<span>${esc(CL)}: domanda ${w.asks.join(', ')}</span>`:''}${chip(c,l)}</button>`}).join('')||'<span class="m">Nessun flusso.</span>'}</div>`}).join('');
+ $('delivered').hidden=!D.delivered.length;$('delivered').innerHTML='Già consegnati prima della mappa: '+D.delivered.map(d=>`<a href="${ISSUE_URL(d.n)}">#${d.n}</a> ${esc(d.title)}`).join(' · ');
+ if(S.sel.wf)selWf(S.sel.wf,true);
+ const dq=decRows().filter(d=>['aperta','chiesta'].includes(decState(d))).length;
+ const rows=[[dq,CLU,'domande senza risposta','decisioni',''],
+  LB.review&&[I.filter(i=>has(i,LB.review)).length,M.owner||'Chi dirige','issue da guardare di persona ('+LB.review+')','issue','rivedere'],
+  LB.testing&&[I.filter(i=>has(i,LB.testing)).length,'Dal collaudo','segnalazioni dei tester ancora aperte','issue','collaudo'],
+  [un,'Nessuno','issue aperte senza assegnatario','issue','orfane'],
+  [S.drafts.filter(p=>p.status==='bozza').length,'Tu','proposte di issue da confermare','proposte','']].filter(Boolean);
+ $('who').innerHTML=rows.map(([n,a,t,v,f])=>`<li><b>${n}</b><span><button type="button" data-goto="${v}" data-f="${f}">${esc(a)}</button><small>${esc(t)}</small></span></li>`).join('');
+ renderChart();
+ const seen=ls.get(LK+'seen')||'';
+ $('news').innerHTML=D.history.slice(0,8).map((h,i)=>`<li><span class="d">${esc(h.date)}</span><span>${seen&&h.date>seen?'<span class="nw">nuovo</span>':''}<a href="#storia" data-hist="${i}">${esc(h.title)}</a></span></li>`).join('');
+ $('newsnote').textContent=seen?`In evidenza ciò che è arrivato dopo la tua visita del ${fmtD(seen)}.`:'';
+ $('osrc').textContent=`Fonti: issue e PR di ${M.repo} su Forgejo${M.sources?', '+M.sources:''}, storia git (${M.commits} commit dal ${fmtDL(M.first_commit)}).${WF.length?' Lo stato dei flussi è dedotto da etichette e storia; puoi correggerlo sul flusso.':''} Fotografia del ${fmtD(M.at,{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})}.`;
+}
+function renderChart(){const A=D.activity,W=720,H=170,L=30,B=22,T=8,max=Math.max(1,...A.map(a=>Math.max(a.opened,a.closed)));
+ const step=max>20?10:max>8?5:2,top=Math.ceil(max/step)*step,y=v=>T+(H-T-B)*(1-v/top),bw=(W-L)/A.length;
+ let s='';for(let v=0;v<=top;v+=step)s+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-5}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="var(--mute)">${v}</text>`;
+ A.forEach((a,i)=>{const x=L+i*bw,w=Math.max(2,bw/2-2),last=i===A.length-1;
+  s+=`<rect x="${x+1}" y="${y(a.opened)}" width="${w}" height="${y(0)-y(a.opened)}" fill="var(--idle)" opacity="${last?1:.75}"><title>Settimana del ${fmtD(a.w)}: ${a.opened} aperte</title></rect>`+
+     `<rect x="${x+1+w+1}" y="${y(a.closed)}" width="${w}" height="${y(0)-y(a.closed)}" fill="var(--accent)" opacity="${last?1:.8}"><title>Settimana del ${fmtD(a.w)}: ${a.closed} chiuse</title></rect>`;
+  if(+a.w.slice(8)<=7)s+=`<text x="${x+2}" y="${H-6}" font-size="10" fill="var(--mute)">${esc(fmtD(a.w,{month:'short'}))}</text>`});
+ $('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Issue aperte e chiuse per settimana, ultime ${A.length} settimane">${s}</svg>`;
+ const l4=A.slice(-4),o=l4.reduce((a,b)=>a+b.opened,0),c=l4.reduce((a,b)=>a+b.closed,0);
+ $('chartnote').textContent=`Ultime 4 settimane: ${o} aperte, ${c} chiuse, ${l4.reduce((a,b)=>a+b.merged,0)} PR unite. `+(o>c?'Il lavoro aperto cresce più in fretta di quanto si chiude.':'Si chiude più di quanto si apre.');
+}
+function selWf(n,keep){const w=wfBy(+n);if(!w)return;S.sel.wf=w.n;const deps=new Set(w.deps),nxt=new Set(dependents(w.n));
+ document.querySelectorAll('.wf').forEach(b=>{const k=+b.dataset.wf;b.classList.toggle('sel',k===w.n);b.classList.toggle('dep',deps.has(k));b.classList.toggle('nxt',nxt.has(k))});
+ const o=S.wf[w.n]||{},s=wfState(w),hits=D.history.filter(h=>h.refs.includes(w.n)||(w.code&&h.w.includes(w.code.slice(1)))).slice(0,5);
+ const box=$('wfd');box.hidden=false;
+ box.innerHTML=`<h3>${esc(w.title)}</h3><p class="m">${chip(WST[s][0],WST[s][1])} · onda ${esc(w.wave)} · <a href="${esc(w.url)}">#${w.n} su Forgejo</a>${o.by?` · stato corretto da ${esc(who(o.by))} il ${fmtD(o.at)}`:' · stato dedotto'}</p>
+ <p>Aspetta: ${w.deps.length?w.deps.map(d=>`<button type="button" class="btn" data-wf="${d}">${esc(wfName(d))}</button>`).join(' '):esc(w.deps_text||'niente')}</p>
+ <p>Sblocca: ${[...nxt].map(d=>`<button type="button" class="btn" data-wf="${d}">${esc(wfName(d))}</button>`).join(' ')||'niente'}</p>
+ ${w.asks.length?`<p>Domande al ${esc(CL)}: ${w.asks.map(k=>{const d=D.decisions.find(x=>x.k===k);return d?`<button type="button" class="btn" data-dec="${d.id}">${k}. ${esc(d.title)}</button>`:''}).join(' ')}</p>`:''}
+ ${hits.length?`<p class="m">Nel registro: ${hits.map(h=>`${esc(h.date)} ${esc(h.title)}`).join(' · ')}</p>`:'<p class="m">Nessuna voce nel registro esiti.</p>'}
+ ${S.canWrite?`<form class="acts" id="wfform" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="fld" style="margin:0">Stato<select name="status"><option value="">dedotto (${esc(WST[wfAuto(w)][1])})</option>${Object.entries(WST).map(([k,v])=>`<option value="${k}"${o.status===k?' selected':''}>${esc(v[1])}</option>`).join('')}</select></label><label class="fld" style="margin:0;flex:1 1 240px">Nota<input name="note" value="${esc(o.note||'')}" placeholder="perché, chi, entro quando"></label><button class="btn" type="submit">Salva</button><span class="msg"></span></form>`:(o.note?`<p>Nota: ${esc(o.note)}</p>`:'')}
+ <div class="acts"><button type="button" class="btn" data-ask="Fammi il punto sul flusso ${esc(wfName(w.n))} (#${w.n}): cosa è fatto, cosa manca, cosa lo blocca e qual è il prossimo passo.">Chiedi il punto in chat</button></div>`;
+ if(!keep)box.scrollIntoView({block:'nearest',behavior:'smooth'})}
+
+/* ---------- generic grid ---------- */
+const DET={};
+function select(view,key,quiet){const sec=document.querySelector(`[data-view="${view}"]`);if(!sec)return;S.sel[view]=key;
+ sec.querySelectorAll('.row').forEach(r=>{const on=r.dataset.k===String(key);r.classList.toggle('sel',on);r.setAttribute('aria-selected',on);if(on&&!quiet)r.scrollIntoView({block:'nearest'})});
+ DET[view]&&DET[view](key)}
+function fill(view,table,head,body,emptyMsg){table.innerHTML=`<thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${head.length}" class="empty">${esc(emptyMsg)}</td></tr>`}</tbody>`;
+ const keys=[...table.querySelectorAll('.row')].map(r=>r.dataset.k);const cur=S.sel[view];
+ if(keys.length)select(view,keys.includes(String(cur))?cur:keys[0],true);else DET[view]&&DET[view](null)}
+const subs=(box,items,cur)=>{box.innerHTML=items.map(([k,n,c])=>`<button type="button" role="tab" data-s="${k}" aria-selected="${k===cur}">${esc(n)}<span class="sc">${c}</span></button>`).join('')};
+
+/* ---------- decisions view ---------- */
+function renderDec(){const R=decRows(),open=R.filter(d=>['aperta','chiesta'].includes(decState(d)));
+ $('dsum').textContent=`${R.length} domande al ${CL}: ${R.filter(d=>decState(d)==='aperta').length} da chiedere, ${R.filter(d=>decState(d)==='chiesta').length} in attesa, ${R.filter(d=>['risposta','decisa'].includes(decState(d))).length} con risposta. ${R.filter(d=>d.blocks.length&&['aperta','chiesta'].includes(decState(d))).length} bloccano un flusso.`;
+ subs($('dsub'),[['aperte','Aperte',open.length],['blocca','Bloccano un flusso',open.filter(d=>d.blocks.length).length],['tutte','Tutte',R.length]],S.f.dec);
+ const rows=R.filter(d=>S.f.dec==='tutte'||(['aperta','chiesta'].includes(decState(d))&&(S.f.dec==='aperte'||d.blocks.length)));
+ fill('decisioni',$('dgrid'),['N.','Domanda','Stato','Blocca'],rows.map(d=>{const s=decState(d);return `<tr class="row" data-k="${d.id}" tabindex="0"><td class="n">${esc(d.k)}</td><td class="t">${esc(d.title)}</td><td class="nw">${chip(DST[s][0],DST[s][1])}</td><td>${d.blocks.map(b=>`<span class="lab">${esc(wfName(b))}</span>`).join('')}</td></tr>`}).join(''),'Nessuna domanda con questo filtro.')}
+DET.decisioni=id=>{const d=decRows().find(x=>x.id===id),box=$('ddet');if(!d){box.innerHTML='<p class="empty">Nessuna domanda selezionata.</p>';return}
+ const o=S.dec[d.id]||{},s=decState(d);
+ box.innerHTML=`<h3>${esc(d.k)}${d.issue?'':'.'} ${esc(d.title)}</h3><p class="m">${chip(DST[s][0],DST[s][1])}${o.by?` · aggiornata da ${esc(who(o.by))} il ${fmtD(o.at)}`:''} · fonte: ${d.issue?'issue':esc(M.decisions_source||ROAD)}</p>
+ <div class="rich">${rich(d.text)}</div>
+ ${d.blocks.length?`<p>Blocca: ${d.blocks.map(b=>`<button type="button" class="btn" data-wfgo="${b}">${esc(wfName(b))}</button>`).join(' ')}</p>`:''}
+ ${d.refs.length?`<p class="m">Issue collegate: ${d.refs.map(n=>`<a href="${ISSUE_URL(n)}">#${n}</a> ${esc(titleOf(n))}`).join(' · ')}</p>`:''}
+ ${S.canWrite?`<form id="decform" data-id="${esc(d.id)}"><label class="fld">Stato<select name="status">${Object.entries(DST).map(([k,v])=>`<option value="${k}"${s===k?' selected':''}>${esc(v[1])}</option>`).join('')}</select></label><label class="fld">Nota: a chi è stata chiesta, quando, cosa ha risposto<textarea name="note" style="min-height:70px">${esc(o.note||'')}</textarea></label><div class="acts"><button class="btn pri" type="submit">Salva</button><span class="msg"></span></div></form>`:(o.note?`<p>Nota: ${esc(o.note)}</p>`:'')}
+ <div class="acts"><button type="button" class="btn" data-ask="Prepara il testo della domanda ${esc(String(d.k))} (${esc(d.title)}) da mandare al ${CL}: breve, con il contesto minimo, le alternative e cosa si sblocca con la risposta.">Prepara la domanda in chat</button></div>`};
+
+/* ---------- issues view ---------- */
+const IGRP=[['tutte','Tutte',()=>true],['pr','PR',i=>i.kind==='pr'],LB.testing&&['collaudo','Collaudo',i=>has(i,LB.testing)],LB.review&&['rivedere','Da guardare',i=>has(i,LB.review)],
+ ['committente',CLU,i=>has(i,LB.blocked)],['workflow','Flussi',i=>has(i,LB.workflow)],['bug','Bug',i=>i.labels.includes('bug')],['orfane','Senza assegnatario',i=>i.kind==='issue'&&!i.assignees.length]].filter(Boolean);
+function renderIssues(){const A=allItems(),q=S.f.q.trim().toLowerCase();
+ subs($('isub'),IGRP.map(([k,n,f])=>[k,n,A.filter(f).length]),S.f.issue);
+ const g=IGRP.find(x=>x[0]===S.f.issue)||IGRP[0];
+ const rows=A.filter(g[2]).filter(i=>!q||('#'+i.n+' '+i.title+' '+i.labels.join(' ')).toLowerCase().includes(q)).sort((a,b)=>b.updated.localeCompare(a.updated)||b.n-a.n);
+ $('isum').textContent=rows.length+' righe'+(S.live&&S.live.at>M.at?` · issue rilette da Forgejo il ${fmtD(S.live.at)}`:'');
+ fill('issue',$('igrid'),['#','Titolo','Etichette','A chi','Onda','Agg.'],rows.map(i=>`<tr class="row" data-k="${i.kind}${i.n}" tabindex="0"><td class="n">${i.kind==='pr'?'PR ':''}#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels)}</td><td class="nw">${esc(i.assignees.join(', ')||'—')}</td><td class="nw m">${esc(i.wave||'')}</td><td class="n">${esc(fmtD(i.updated))}</td></tr>`).join(''),'Nessuna issue con questo filtro.')}
+DET.issue=key=>{const box=$('idet'),i=allItems().find(x=>x.kind+x.n===key);if(!i){box.innerHTML='<p class="empty">Nessuna riga selezionata.</p>';return}
+ box.innerHTML=`<h3>${i.kind==='pr'?'PR ':''}#${i.n} ${esc(i.title)}</h3><p class="m"><a href="${esc(i.url)}">Apri su Forgejo</a> · ${esc(i.author)} · aperta il ${fmtD(i.created)} · aggiornata il ${fmtD(i.updated)} · ${i.assignees.length?'assegnata a '+esc(i.assignees.join(', ')):'senza assegnatario'}${i.wave?' · onda '+esc(i.wave):''}${i.milestone?' · release '+esc(i.milestone):''}${i.kind==='pr'?` · <code>${esc(i.head)}</code> → <code>${esc(i.base)}</code>`:''}</p>
+ <p>${labs(i.labels)}</p><div class="acts"><button type="button" class="btn" data-attach="issue:${i.kind}${i.n}">Usa in chat</button></div>
+ <div class="rich">${rich(i.body||'Nessuna descrizione.')}</div>`};
+
+/* ---------- release view ---------- */
+const DEFB=M.default_branch||'main',NEXT='Next release',WORK_CMD=(M.commands||{}).work||'/git-workflow:issue-loop',CUT_CMD=(M.commands||{}).release||'/git-workflow:release';
+const MARK={dentro:['ok','Dentro'],forse:['wait','Forse'],fuori:['idle','Fuori']};
+const markOf=n=>{const o=S.selx[n];return o&&MARK[o.mark]?o.mark:''};
+const chosen=()=>openIssues().filter(i=>markOf(i.n)==='dentro').sort((a,b)=>(S.selx[a.n].ord||0)-(S.selx[b.n].ord||0)||a.n-b.n);
+const nextMs=()=>{const live=S.rel&&S.rel.at>M.at&&Array.isArray(S.rel.ms)?S.rel.ms:D.milestones.filter(m=>m.state==='open');return live[0]||null};
+const WB=(M.release||{}).work_base||DEFB;
+const inTrain=p=>{const why=[];if(LB.release&&!has(p,LB.release))why.push('senza label '+LB.release);if(p.draft)why.push('draft');if(p.base!==WB)why.push('base '+p.base);return why};
+const prefs=p=>p.refs||p.closes||[];
+const prsFor=n=>D.prs.filter(p=>prefs(p).includes(n));
+const progress=i=>{const ps=prsFor(i.n);if(!ps.length)return ['idle','Senza PR'];const inn=ps.filter(p=>!inTrain(p).length);return inn.length?['ok','Nel treno, PR #'+inn[0].n]:['run','PR #'+ps[0].n+' aperta']};
+const doneSel=()=>{const I=openIssues();return Object.keys(S.selx).map(Number).filter(n=>S.selx[n].mark==='dentro'&&!I.some(i=>i.n===n)&&D.closed.some(c=>c.n===n))};
+const loopCmd=ch=>WORK_CMD+' '+ch.map(i=>i.n).join(' ');
+const GST={bozza:['wait','Bozza'],pronta:['ok','Pronta'],pubblicata:['run','Sul collaudo'],scartata:['idle','Scartata']};
+const voci=()=>S.giro.slice().sort((a,b)=>(a.at||'').localeCompare(b.at||''));
+const VOCI_ASK='Scrivi le voci di collaudo per la prossima release: una per ogni issue scelta e per ogni PR nel treno che cambia qualcosa che la tester può vedere. Salta ciò che è solo tecnico e dimmi cosa hai saltato.';
+function renderRelBar(){const sub=S.f.rel,ch=chosen(),ms=nextMs(),title=ms?ms.title:NEXT,I=openIssues(),can=canLocal()&&S.env.tea&&S.canWrite;
+ if(sub==='giro'){const ready=voci().filter(v=>v.stato==='pronta').map(v=>({titolo:v.titolo,chi:v.chi||'',n:v.n||'',testo:v.testo||'',stato:'in arrivo'}));
+  $('rbar').innerHTML=`<button type="button" class="btn pri" data-ask="${esc(VOCI_ASK)}">Scrivi le voci con Claude</button>${S.canWrite?'<button type="button" class="btn" data-rel="newvoce">Nuova voce</button>':''}
+  <button type="button" class="btn" data-copy="${esc(JSON.stringify(ready,null,1))}" ${ready.length?'':'disabled'}>${ready.length===1?'Copia la voce pronta':'Copia le '+ready.length+' voci pronte'}</button><span class="msg" id="relmsg"></span>
+  <span class="gapline">Le voci nascono qui in bozza. Quelle pronte le porta sulla pagina di collaudo una sessione di Claude Code, che poi le segna «Sul collaudo».</span>`;return}
+ if(sub==='treno'){const tr=D.prs.filter(p=>!inTrain(p).length),orph=tr.filter(p=>!prefs(p).some(n=>markOf(n)==='dentro'));
+  $('rbar').innerHTML=`<button type="button" class="btn" data-copy="${esc(CUT_CMD)}">Copia il comando di release</button><span class="msg" id="relmsg"></span>
+  <span class="gapline">${tr.length} PR nel treno su ${D.prs.length} aperte, alla fotografia del ${fmtD(M.at)}. La release la taglia la tua sessione di Claude Code: qui non si fa merge né push.${orph.length?' Nel treno senza una issue scelta: '+orph.map(p=>`<a href="${esc(p.url)}">PR #${p.n}</a>`).join(', ')+'.':''}</span>`;return}
+ const add=ch.filter(i=>i.milestone!==title),rem=ms?I.filter(i=>i.milestone===title&&markOf(i.n)!=='dentro'):[],noPr=ch.filter(i=>!prsFor(i.n).length),done=doneSel();
+ $('rbar').innerHTML=`<button type="button" class="btn pri" data-rel="sync" ${can&&(add.length||rem.length)?'':'disabled'}>Allinea la milestone su Forgejo</button>
+ <button type="button" class="btn" data-copy="${esc(loopCmd(ch))}" ${ch.length?'':'disabled'}>Copia il comando per lavorarle</button>
+ ${done.length&&S.canWrite?`<button type="button" class="btn" data-rel="clean">Togli le ${done.length} già chiuse</button>`:''}
+ <span class="msg" id="relmsg">${can?'':'La milestone si allinea dall\'app, con tea configurato: vedi Configura.'}</span>
+ <span class="gapline">${ms?`Milestone «${esc(ms.title)}» su Forgejo`:'Su Forgejo non c\'è ancora una milestone aperta: la crea il primo allineamento, con il nome «'+NEXT+'»'}. Da allineare: ${add.length} da mettere, ${rem.length} da togliere.${noPr.length?' Scelte ancora senza PR: '+noPr.map(i=>`<a href="${esc(i.url)}">#${i.n}</a>`).join(' ')+'.':''}</span>`}
+function renderRelease(){const I=openIssues(),ch=chosen(),ms=nextMs(),q=S.f.rq.trim().toLowerCase(),sub=S.f.rel;
+ $('rsum').textContent=`${ch.length} issue scelte per la prossima release`+(ch.length?`, ${ch.filter(i=>progress(i)[0]==='ok').length} già nel treno, ${ch.filter(i=>progress(i)[0]==='idle').length} ancora senza PR.`:'. Scegli da dove partire: chi lavora parte dalle issue segnate Dentro, nell\'ordine che dai.');
+ subs($('rsub'),[['cernita','Cernita',I.length],['scelte','Scelte',ch.length],['treno','Treno',D.prs.length],LB.staged&&['prova','In prova',I.filter(i=>has(i,LB.staged)).length],['giro','Bozza del giro',voci().filter(v=>v.stato!=='scartata').length]].filter(Boolean),sub);
+ $('rfilt').hidden=sub!=='cernita';renderRelBar();
+ const b=$('tabs').querySelector('[data-tab=release]');b.querySelector('.cnt')?.remove();if(ch.length)b.insertAdjacentHTML('beforeend',`<span class="cnt" aria-label="${ch.length} issue scelte">${ch.length}</span>`);
+ if(sub==='treno'){fill('release',$('rgrid'),['PR','Titolo','Issue','Treno'],D.prs.slice().sort((a,b)=>inTrain(a).length-inTrain(b).length||b.n-a.n).map(p=>{const why=inTrain(p);
+   return `<tr class="row" data-k="p${p.n}" tabindex="0"><td class="n">#${p.n}</td><td class="t">${esc(p.title)}</td><td class="nw">${prefs(p).map(n=>'#'+n).join(' ')||'—'}</td><td>${why.length?chip('idle','Fuori')+' <span class="m">'+esc(why.join(', '))+'</span>':chip('ok','Dentro')}</td></tr>`}).join(''),'Nessuna PR aperta.');return}
+ if(sub==='prova'){fill('release',$('rgrid'),['#','Titolo','Etichette','Aggiornata'],I.filter(i=>has(i,LB.staged)).map(i=>`<tr class="row" data-k="i${i.n}" tabindex="0"><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels)}</td><td class="nw">${fmtD(i.updated)}</td></tr>`).join(''),'Nessuna issue in prova.');return}
+ if(sub==='giro'){fill('release',$('rgrid'),['Stato','Voce','Rif.','Entra come'],voci().map(v=>{const s=GST[v.stato]?v.stato:'bozza';
+   return `<tr class="row" data-k="g${esc(v.id)}" tabindex="0"><td class="nw">${chip(GST[s][0],GST[s][1])}</td><td class="t">${esc(v.titolo)}</td><td class="nw">${esc(v.n||'')}</td><td class="nw">${esc(v.chi||'')}</td></tr>`}).join(''),db?'Nessuna voce. Chiedi a Claude di scriverle dalle issue scelte, o aggiungine una a mano.':'L\'archivio condiviso non è raggiungibile da questa vista.');return}
+ if(sub==='scelte'){fill('release',$('rgrid'),['N.','#','Titolo','Avanzamento','Milestone'],ch.map((i,k)=>{const pg=progress(i);
+   return `<tr class="row" data-k="i${i.n}" tabindex="0"><td class="n">${k+1}</td><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td class="nw">${chip(pg[0],pg[1])}</td><td class="nw m">${ms&&i.milestone===ms.title?'allineata':'da allineare'}</td></tr>`}).join(''),'Nessuna issue scelta: segnale Dentro dalla Cernita.');return}
+ const rank=i=>{const m=markOf(i.n);return m==='dentro'?0:m==='forse'?1:m==='fuori'?4:(has(i,LB.testing)||has(i,'bug'))?2:3};
+ const rows=I.filter(i=>!q||('#'+i.n+' '+i.title+' '+i.labels.join(' ')).toLowerCase().includes(q)).sort((a,b)=>rank(a)-rank(b)||(rank(a)===0?(S.selx[a.n].ord||0)-(S.selx[b.n].ord||0):b.updated.localeCompare(a.updated))||b.n-a.n);
+ fill('release',$('rgrid'),['Scelta','#','Titolo','Etichette','Avanzamento'],rows.map(i=>{const m=markOf(i.n),pg=progress(i);
+  return `<tr class="row" data-k="i${i.n}" tabindex="0"><td class="nw">${m?chip(MARK[m][0],MARK[m][1]):'<span class="m">—</span>'}</td><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels.filter(l=>!l.startsWith(LB.wave)))}</td><td class="nw">${pg[0]==='idle'?'<span class="m">senza PR</span>':chip(pg[0],pg[1])}</td></tr>`}).join(''),'Nessuna issue con questo filtro.')}
+DET.release=key=>{const box=$('rdet');if(!key){box.innerHTML='<p class="empty">Nessuna riga selezionata.</p>';return}
+ const k=String(key)[0],id=String(key).slice(1);
+ if(k==='p'){const p=D.prs.find(x=>x.n===+id);if(!p)return;const why=inTrain(p);
+  box.innerHTML=`<h3>PR #${p.n} ${esc(p.title)}</h3><p class="m">${why.length?chip('idle','Fuori dal treno')+' · '+esc(why.join(', ')):chip('ok','Nel treno')} · <a href="${esc(p.url)}">Apri su Forgejo</a> · ${esc(p.author)} · <code>${esc(p.head)}</code> → <code>${esc(p.base)}</code>${p.mergeable===false?' · in conflitto con '+esc(p.base):''}</p>
+  <p>${prefs(p).length?'Riguarda: '+prefs(p).map(n=>`<a href="${ISSUE_URL(n)}">#${n}</a> ${esc(titleOf(n))}${markOf(n)==='dentro'?' (scelta)':''}${(p.closes||[]).includes(n)?'':' (non la chiude: manca «Fixes»)'}`).join(' · '):'Non cita nessuna issue, né nel titolo né nella descrizione.'}</p>
+  <p class="m">La label <code>release</code> è l'approvazione: si mette su Forgejo, non da qui.</p><div class="rich">${rich(p.body||'Nessuna descrizione.')}</div>`;return}
+ if(k==='g'){const v=S.giro.find(x=>x.id===id);if(!v)return;const s=GST[v.stato]?v.stato:'bozza',ro=!S.canWrite;
+  box.innerHTML=`<form id="giroform" data-id="${esc(v.id)}"><p class="m">${chip(GST[s][0],GST[s][1])}${v.by?` · da ${esc(who(v.by))} il ${fmtD(v.at)}`:''}${v.src?' · origine: '+esc(v.src):''}</p>
+  <label class="fld">Titolo della voce<input name="titolo" value="${esc(v.titolo)}" ${ro?'disabled':''}></label>
+  <div class="cols" style="gap:0 14px"><label class="fld">Riferimento (issue o osservazione)<input name="n" value="${esc(v.n||'')}" ${ro?'disabled':''}></label><label class="fld">Entra come (utente di prova)<input name="chi" value="${esc(v.chi||'')}" ${ro?'disabled':''}></label></div>
+  <label class="fld">Cosa provare, scritto per la tester<textarea name="testo" ${ro?'disabled':''}>${esc(v.testo||'')}</textarea></label>
+  <div class="acts">${ro?'':`<button class="btn" type="submit" data-act="save">Salva</button>${s==='pronta'?'<button class="btn" type="submit" data-act="bozza">Riporta in bozza</button>':'<button class="btn pri" type="submit" data-act="pronta">Segna pronta</button>'}${s==='scartata'?'':'<button class="btn warn" type="submit" data-act="scartata">Scarta</button>'}`}<span class="msg"></span></div></form>`;return}
+ const i=openIssues().find(x=>x.n===+id);if(!i){box.innerHTML='<p class="empty">Questa issue non è più tra le aperte.</p>';return}
+ const m=markOf(i.n),o=S.selx[i.n]||{},pg=progress(i),ms=nextMs(),ps=prsFor(i.n);
+ box.innerHTML=`<h3>#${i.n} ${esc(i.title)}</h3><p class="m">${m?chip(MARK[m][0],MARK[m][1]):chip('idle','Non valutata')} · ${chip(pg[0],pg[1])} · <a href="${esc(i.url)}">Apri su Forgejo</a>${i.wave?' · onda '+esc(i.wave):''}${ms?(i.milestone===ms.title?' · nella milestone':' · non nella milestone'):''}${o.by?` · scelta da ${esc(who(o.by))} il ${fmtD(o.at)}`:''}</p>
+ <p>${labs(i.labels)}</p>${has(i,LB.blocked)?'<p class="msg err">Aspetta una risposta del '+esc(CL)+': sceglierla non la sblocca.</p>':''}
+ ${S.canWrite?`<form id="selform" data-n="${i.n}"><div class="acts"><button class="btn${m==='dentro'?' pri':''}" type="submit" data-act="dentro">Dentro</button><button class="btn${m==='forse'?' pri':''}" type="submit" data-act="forse">Forse</button><button class="btn${m==='fuori'?' pri':''}" type="submit" data-act="fuori">Fuori</button>${m?'<button class="btn" type="submit" data-act="clear">Togli la scelta</button>':''}${m==='dentro'?'<button class="btn" type="submit" data-act="up">Sposta prima</button><button class="btn" type="submit" data-act="down">Sposta dopo</button>':''}</div>
+ <label class="fld">Nota: perché dentro o fuori, cosa manca<input name="note" value="${esc(o.note||'')}"></label><div class="acts">${m?'<button class="btn" type="submit" data-act="save">Salva la nota</button>':''}<span class="msg"></span></div></form>`:''}
+ ${ps.length?`<p class="m">PR che la riguardano: ${ps.map(p=>`<a href="${esc(p.url)}">#${p.n}</a> ${esc(p.title)} (${inTrain(p).length?esc(inTrain(p).join(', ')):'nel treno'})`).join(' · ')}</p>`:''}
+ <div class="acts"><button type="button" class="btn" data-attach="issue:issue${i.n}">Usa in chat</button></div><div class="rich">${rich(i.body||'Nessuna descrizione.')}</div>`};
+
+/* ---------- acceptance testing view ---------- */
+const gDate=g=>{const m=/^(\d{1,2})\/(\d{1,2})$/.exec(g||'');if(!m||!C)return '';const at=new Date(C.at),y=at.getFullYear();let d=new Date(Date.UTC(y,+m[2]-1,+m[1],12));if(d-at>30*864e5)d=new Date(Date.UTC(y-1,+m[2]-1,+m[1],12));return d.toISOString().slice(0,10)};
+const GIRI=C?[...new Set(C.prove.map(p=>p.giro||''))].map(g=>({g,d:gDate(g)})).sort((a,b)=>b.d.localeCompare(a.d)):[];
+const GIRO=GIRI.length?GIRI[0].g:'';
+const pvSt=v=>v.ok?['ok','Provata']:v.stato==='da provare'?['wait','Da provare']:v.stato==='in rilascio'?['run','In rilascio']:['idle','In arrivo'];
+const obSt=o=>o.verificata?['ok','Confermata']:o.risposta?['run','Risposta data']:['stop','Da guardare'];
+const OBS=C?C.osservazioni.filter(o=>o.tipo!=='messaggio'):[];
+const obIssues=o=>{const r=((D.obs_refs&&D.obs_refs[o.id])||[]).slice(),n=/^\d+$/.test(o.numero||'')?+o.numero:0;if(n>50&&!r.includes(n)&&titleOf(n))r.push(n);return r};
+const buchi=()=>{if(!C)return [];const refs=new Set(C.prove.flatMap(p=>((p.n||'')+' '+(p.titolo||'')+' '+(p.testo||'')).match(/#\d+/g)||[]).map(x=>+x.slice(1)));
+ const since=new Date(new Date(C.at)-21*864e5).toISOString().slice(0,10),seen=new Set(),out=[];
+ for(const r of D.releases){if(r.date<since)continue;for(const n of r.issues||[]){if(seen.has(n)||refs.has(n)||((r.via||{})[n]||[]).some(x=>refs.has(x)))continue;seen.add(n);out.push({n,rel:r.name,date:r.date,title:titleOf(n)})}}return out};
+function renderCollaudo(){const box=$('cgrid');
+ if(!C){$('csum').textContent='';$('csub').innerHTML='';box.innerHTML='<tbody><tr><td class="empty">La fotografia del collaudo non è in questa versione della regia.</td></tr></tbody>';DET.collaudo(null);return}
+ const cur=C.prove.filter(p=>(p.giro||'')===GIRO),todo=C.prove.filter(p=>p.stato==='da provare'&&!p.ok),ci=openIssues().filter(i=>has(i,LB.testing)),B=buchi(),c=(a,f)=>a.filter(f).length;
+ $('csum').innerHTML=`Giro del ${esc(GIRO)}: ${cur.length} voci, ${c(cur,p=>p.ok)} provate, ${c(cur,p=>p.stato==='da provare'&&!p.ok)} da provare, ${c(cur,p=>p.stato!=='da provare'&&!p.ok)} non ancora sul server. Osservazioni: ${OBS.length}, ${c(OBS,o=>o.verificata)} confermate, ${c(OBS,o=>!o.verificata&&!o.risposta)} senza risposta. Fotografia del ${fmtD(C.at)}: si aggiorna quando la regia viene rigenerata.${M.collaudo?` <a href="${esc(M.collaudo)}">Apri la pagina di collaudo</a>`:''}`;
+ subs($('csub'),[['giro','Giro del '+GIRO,cur.length],['riprovare','Da provare',todo.length],['oss','Osservazioni',OBS.length],['issue','Issue di collaudo',ci.length],['buchi','Rilasciate senza voce',B.length]],S.f.col);
+ const sub=S.f.col;
+ if(sub==='oss'){fill('collaudo',box,['N.','Quando','Pagina','Stato','Issue'],OBS.map(o=>{const s=obSt(o);return `<tr class="row" data-k="o${esc(o.id)}" tabindex="0"><td class="n">${esc(o.numero||'—')}</td><td class="n">${esc(fmtD(o.creato))}</td><td class="t">${esc(o.pagina||'Osservazione')}</td><td class="nw">${chip(s[0],s[1])}</td><td class="nw">${obIssues(o).map(n=>'#'+n).join(' ')}</td></tr>`}).join(''),'Nessuna osservazione.');return}
+ if(sub==='issue'){fill('collaudo',box,['#','Titolo','Scelta','Agg.'],ci.sort((a,b)=>b.updated.localeCompare(a.updated)).map(i=>{const m=markOf(i.n);return `<tr class="row" data-k="i${i.n}" tabindex="0"><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td class="nw">${m?chip(MARK[m][0],MARK[m][1]):'<span class="m">—</span>'}</td><td class="n">${esc(fmtD(i.updated))}</td></tr>`}).join(''),'Nessuna issue di collaudo aperta.');return}
+ if(sub==='buchi'){fill('collaudo',box,['#','Issue chiusa dalla release','Release','Quando'],B.map(b=>`<tr class="row" data-k="b${b.n}" tabindex="0"><td class="n">#${b.n}</td><td class="t">${esc(b.title||'')}</td><td class="nw m">${esc(b.rel)}</td><td class="n">${esc(fmtD(b.date))}</td></tr>`).join(''),'Ogni issue rilasciata nelle ultime tre settimane è citata in una voce.');return}
+ const rows=sub==='riprovare'?todo:cur;
+ fill('collaudo',box,['Giro','Voce','Stato','Rif.','Entra come'],rows.map(p=>{const s=pvSt(p);return `<tr class="row" data-k="v${esc(p.id)}" tabindex="0"><td class="n">${esc(p.giro||'')}</td><td class="t">${esc(p.titolo)}</td><td class="nw">${chip(s[0],s[1])}${p.ok?' <span class="m">'+esc(fmtD(p.ok))+'</span>':''}</td><td class="nw">${esc(p.n||'')}</td><td class="nw">${esc(p.chi||'')}</td></tr>`}).join(''),sub==='riprovare'?'Niente da provare: tutto ciò che è sul server è stato spuntato.':'Nessuna voce in questo giro.')}
+DET.collaudo=key=>{const box=$('cdet');if(!key||!C){box.innerHTML='<p class="empty">Nessuna riga selezionata.</p>';return}
+ const k=String(key)[0],id=String(key).slice(1),cut=(t,n)=>t&&t.length>=n?esc(t)+'… <span class="m">(testo intero sulla pagina di collaudo)</span>':esc(t||'');
+ if(k==='v'){const p=C.prove.find(x=>x.id===id);if(!p)return;const s=pvSt(p);
+  box.innerHTML=`<h3>${esc(p.titolo)}</h3><p class="m">${chip(s[0],s[1])}${p.ok?' il '+fmtD(p.ok):''} · giro del ${esc(p.giro||'')}${p.n?' · '+linkify(esc(p.n)):''}${p.chi?' · entra come '+esc(p.chi):''}</p><p>${cut(p.testo,220)}</p>`;return}
+ if(k==='o'){const o=OBS.find(x=>x.id===id);if(!o)return;const s=obSt(o),is=obIssues(o);
+  box.innerHTML=`<h3>${o.numero?'Osservazione '+esc(o.numero)+' · ':''}${esc(o.pagina||'Osservazione')}</h3><p class="m">${chip(s[0],s[1])}${o.verificata?' il '+fmtD(o.verificata):''} · scritta il ${fmtD(o.creato)}${o.utente?' · entrata come '+esc(o.utente):''}</p>
+  ${is.length?`<p>Issue: ${is.map(n=>`<a href="${ISSUE_URL(n)}">#${n}</a> ${esc(titleOf(n))}`).join(' · ')}</p>`:'<p class="m">Nessuna issue cita questa osservazione.</p>'}
+  ${o.fatto?`<p><b>Ho fatto</b> ${cut(o.fatto,220)}</p>`:''}${o.atteso?`<p><b>Mi aspettavo</b> ${cut(o.atteso,160)}</p>`:''}${o.successo?`<p><b>È successo</b> ${cut(o.successo,220)}</p>`:''}${o.risposta?`<p><b>Risposta</b> ${cut(o.risposta,220)}</p>`:''}`;return}
+ if(k==='b'){const b=buchi().find(x=>x.n===+id);if(!b)return;
+  box.innerHTML=`<h3>#${b.n} ${esc(b.title||'')}</h3><p class="m"><a href="${ISSUE_URL(b.n)}">Apri su Forgejo</a> · chiusa dalla release ${esc(b.rel)} del ${fmtD(b.date)}</p><p>Nessuna voce di collaudo la cita. Se cambia qualcosa che la tester può vedere, serve una voce; se è solo tecnica, va bene così.</p>
+  <div class="acts"><button type="button" class="btn" data-ask="Scrivi la voce di collaudo per la issue #${b.n} (${esc(b.title||'')}), già rilasciata: dimmi prima se è qualcosa che la tester può vedere.">Prepara la voce in chat</button></div>`;return}
+ const i=openIssues().find(x=>x.n===+id);if(!i)return;const m=markOf(i.n);
+ box.innerHTML=`<h3>#${i.n} ${esc(i.title)}</h3><p class="m">${m?chip(MARK[m][0],MARK[m][1])+' per la prossima release · ':''}<a href="${esc(i.url)}">Apri su Forgejo</a> · aggiornata il ${fmtD(i.updated)}</p><p>${labs(i.labels)}</p>
+ <div class="acts"><button type="button" class="btn" data-relgo="${i.n}">Valutala per la prossima release</button></div><div class="rich">${rich(i.body||'Nessuna descrizione.')}</div>`};
+
+/* ---------- history view ---------- */
+function renderStoria(){$('ssum').textContent=`${D.history.length} voci di storia, ${D.releases.length} release su ${DEFB}, ${M.prs_merged} PR unite, ${M.commits} commit dal ${fmtDL(M.first_commit)}.`;
+ subs($('ssub'),[['registro',M.history_name||'Consegne',D.history.length],['release','Release',D.releases.length],D.phases.length&&['fasi','Fasi del piano',D.phases.length]].filter(Boolean),S.f.storia);
+ const t=$('sgrid');
+ if(S.f.storia==='registro'){let cur='',h='';D.history.forEach((e,i)=>{const m=e.date.slice(0,7);if(m!==cur){cur=m;h+=`<tr class="gh"><td colspan="3">${esc(fmtD(e.date,{month:'long',year:'numeric'}))}</td></tr>`}
+   h+=`<tr class="row" data-k="h${i}" tabindex="0"><td class="n">${esc(e.date.slice(8))}</td><td class="t">${esc(e.title)}</td><td class="n">${e.refs.slice(0,3).map(n=>'#'+n).join(' ')}</td></tr>`});
+  fill('storia',t,['Giorno','Esito','Issue'],h,'Registro vuoto.')}
+ else if(S.f.storia==='release')fill('storia',t,['Data','Release','PR'],D.releases.map((r,i)=>`<tr class="row" data-k="r${i}" tabindex="0"><td class="n">${esc(r.date)}</td><td class="t">${esc(r.name)}</td><td class="n">#${r.pr}</td></tr>`).join(''),'Nessuna release.');
+ else fill('storia',t,['Fase','Contenuto','Stato'],D.phases.map((p,i)=>`<tr class="row" data-k="p${i}" tabindex="0"><td class="n">${esc(p.k)}</td><td class="t">${esc(p.name)}</td><td>${esc(p.state)}</td></tr>`).join(''),'Nessuna fase.')}
+DET.storia=key=>{const box=$('sdet');if(!key){box.innerHTML='<p class="empty">Nessuna voce selezionata.</p>';return}const i=+key.slice(1);
+ if(key[0]==='h'){const e=D.history[i];if(!e)return;box.innerHTML=`<h3>${esc(e.title)}</h3><p class="m">${fmtDL(e.date)}${e.refs.length?' · '+e.refs.map(n=>`<a href="${ISSUE_URL(n)}">#${n}</a>`).join(' '):''}</p><div class="rich">${rich(e.text)}</div>`}
+ else if(key[0]==='r'){const r=D.releases[i];if(!r)return;const prev=D.releases[i+1],in_=D.history.filter(e=>e.date<=r.date&&(!prev||e.date>prev.date));
+  box.innerHTML=`<h3>${esc(r.name)}</h3><p class="m">Su ${esc(DEFB)} il ${fmtDL(r.date)} · <a href="${ISSUE_URL(r.pr)}">PR #${r.pr}</a></p><p>Esiti registrati dalla release precedente: ${in_.length}</p><ul>${in_.map(e=>`<li>${esc(e.date)} ${esc(e.title)}</li>`).join('')}</ul>`}
+ else{const p=D.phases[i];if(!p)return;box.innerHTML=`<h3>Fase ${esc(p.k)} · ${esc(p.name)}</h3><p class="m">${esc(p.state)}${p.deps&&p.deps!=='—'?' · dipende da '+esc(p.deps):''}</p><div class="rich">${rich(p.text)}</div>`}};
+
+/* ---------- documents view ---------- */
+const fmtSize=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const canLocal=()=>S.env.state==='ready';
+function renderDocs(){const R=S.docs.slice().sort((a,b)=>(b.at||'').localeCompare(a.at||''));
+ const ok=canLocal()&&S.env.aws&&S.canWrite;$('upbtn').disabled=!ok;
+ $('upmsg').textContent=ok?`Trascina qui i file o scegli. Finiscono in ${M.bucket}.`:S.env.state==='ready'?'Il profilo '+M.profile+' non risponde: vedi Configura.':'Per caricare serve l\'app installata con aws configurato: vedi Configura. Da qui puoi leggere elenco e riassunti.';
+ fill('documenti',$('fgrid'),['Documento','Tipo','Peso','Da','Quando','Riass.'],R.map(d=>`<tr class="row" data-k="${esc(d.id)}" tabindex="0"><td class="t">${esc(d.name)}</td><td class="n">${esc((d.name.split('.').pop()||'').toLowerCase())}</td><td class="n">${esc(fmtSize(d.size||0))}</td><td class="nw">${esc(who(d.by))}</td><td class="n">${esc(fmtD(d.at))}</td><td>${d.summary?chip('ok','sì'):chip('idle','no')}</td></tr>`).join(''),db?'Nessun documento caricato. Il primo lo carichi dall\'app installata.':'L\'archivio condiviso non è raggiungibile in questa vista.')}
+DET.documenti=id=>{const box=$('fdet'),d=S.docs.find(x=>x.id===id);if(!d){box.innerHTML='<p class="empty">Nessun documento selezionato.</p>';return}
+ const loc=canLocal()&&S.env.aws;
+ box.innerHTML=`<h3>${esc(d.name)}</h3><p class="m">${esc(fmtSize(d.size||0))} · caricato da ${esc(who(d.by))} il ${fmtDL(d.at)} · <code>${esc(M.bucket+d.key)}</code></p>
+ <div class="acts">${loc?`<button type="button" class="btn" data-doc="open">Apri</button>`:''}<button type="button" class="btn" data-doc="sum">Riassumi con Claude</button><button type="button" class="btn" data-attach="doc:${esc(d.id)}">Usa in chat</button>${loc&&S.canWrite?`<button type="button" class="btn warn" data-doc="del">Elimina</button>`:''}<span class="msg" id="docmsg"></span></div>
+ ${S.canWrite?`<form id="docform"><label class="fld">Riassunto e note<textarea name="summary">${esc(d.summary||'')}</textarea></label><button class="btn" type="submit">Salva il riassunto</button> <span class="msg"></span></form>`:`<div class="rich">${rich(d.summary||'Nessun riassunto.')}</div>`}
+ ${d.text?`<p class="m" style="margin-top:12px">Testo letto dalla chat (${d.text.length} caratteri):</p><div class="rich m">${esc(d.text.slice(0,1500))}${d.text.length>1500?' […]':''}</div>`:'<p class="m" style="margin-top:12px">Nessun testo estratto: la chat conosce di questo documento solo il riassunto.</p>'}`};
+
+/* ---------- proposals view ---------- */
+const PST={bozza:['wait','Bozza'],creata:['ok','Creata'],scartata:['idle','Scartata']};
+function renderProps(){const R=S.drafts.slice().sort((a,b)=>(b.at||'').localeCompare(a.at||'')),c=k=>R.filter(p=>p.status===k).length;
+ subs($('psub'),[['bozze','Bozze',c('bozza')],['create','Create',c('creata')],['scartate','Scartate',c('scartata')]],S.f.prop);
+ const want={bozze:'bozza',create:'creata',scartate:'scartata'}[S.f.prop];
+ fill('proposte',$('pgrid'),['Stato','Titolo','Etichette','Da','Quando'],R.filter(p=>p.status===want).map(p=>`<tr class="row" data-k="${esc(p.id)}" tabindex="0"><td class="nw">${chip(PST[p.status][0],p.status==='creata'&&p.n?'#'+p.n:PST[p.status][1])}</td><td class="t">${esc(p.title)}</td><td>${labs(p.labels)}</td><td class="nw">${esc(who(p.by))}</td><td class="n">${esc(fmtD(p.at))}</td></tr>`).join(''),db?'Nessuna proposta qui. Chiedi alla chat di proporre issue da un documento o da una domanda.':'L\'archivio condiviso non è raggiungibile in questa vista.');
+ const b=$('tabs').querySelector('[data-tab=proposte]');b.querySelector('.cnt')?.remove();if(c('bozza'))b.insertAdjacentHTML('beforeend',`<span class="cnt" aria-label="${c('bozza')} bozze">${c('bozza')}</span>`)}
+DET.proposte=id=>{const box=$('pdet'),p=S.drafts.find(x=>x.id===id);if(!p){box.innerHTML='<p class="empty">Nessuna proposta selezionata.</p>';return}
+ if(p.status==='creata'){box.innerHTML=`<h3>${esc(p.title)}</h3><p class="m">${chip('ok','Creata')} ${p.url?`<a href="${esc(p.url)}">#${p.n||''} su Forgejo</a>`:''} · da ${esc(who(p.createdBy||p.by))} il ${fmtD(p.createdAt||p.at)}</p><p>${labs(p.labels)}</p><div class="rich">${rich(p.body)}</div>`;return}
+ const ro=!S.canWrite||p.status==='scartata',can=canLocal()&&S.env.tea;
+ box.innerHTML=`<form id="propform" data-id="${esc(p.id)}"><label class="fld">Titolo (in inglese, con [TASK], [BUG], [FEATURE] o [QUESTION])<input name="title" value="${esc(p.title)}" ${ro?'disabled':''}></label>
+ <div class="fld">Etichette<div class="labs">${D.labels.filter(l=>!['duplicate','invalid','wontfix','release','good first issue','help wanted','needs-verification'].includes(l)).map(l=>`<label><input type="checkbox" name="lab" value="${esc(l)}"${(p.labels||[]).includes(l)?' checked':''} ${ro?'disabled':''}> ${esc(l)}</label>`).join('')}</div></div>
+ <label class="fld">Descrizione<textarea name="body" style="min-height:220px" ${ro?'disabled':''}>${esc(p.body)}</textarea></label>
+ <p class="m">Proposta da ${esc(who(p.by))} il ${fmtD(p.at)}${p.src?' · origine: '+esc(p.src):''}. L'issue nasce senza assegnatario.</p>
+ <div class="acts">${ro?'':`<button class="btn" type="submit" data-act="save">Salva</button><button class="btn pri" type="submit" data-act="create" ${can?'':'disabled'}>Crea su Forgejo</button><button class="btn warn" type="submit" data-act="drop">Scarta</button>`}${p.status==='scartata'&&S.canWrite?`<button class="btn" type="submit" data-act="restore">Riporta in bozza</button>`:''}<span class="msg">${ro||can?'':'Per creare l\'issue serve l\'app con tea configurato: vedi Configura.'}</span></div></form>`};
+
+/* ---------- setup view ---------- */
+const cmd=t=>`<div class="cmd"><pre>${esc(t)}</pre><button type="button" class="btn" data-copy="${esc(t)}">Copia</button></div>`;
+function renderConf(){const e=S.env,st=(ok,na)=>na?'na':ok?'ok':'ko',tag=(ok,na,t)=>chip(na?'idle':ok?'ok':'stop',t||(na?'da verificare':ok?'pronto':'manca'));
+ const app=e.state==='ready',na=!app;
+ const appMsg={wait:'Controllo in corso…',browser:'Stai guardando la pagina dal browser o dal pannello di Claude: qui si legge soltanto.',install:'Puoi installare la regia come app dalla app desktop di Claude.',installed:'L\'app è installata su questo computer: aprila.',perm:'L\'app è aperta ma non ha ancora il permesso di usare file e comandi.',denied:'Il permesso di accesso al computer è stato negato: riattivalo dai permessi dell\'app.',ready:'App installata, con accesso a file e comandi.'}[e.state]||'';
+ $('steps').innerHTML=`
+ <div class="step ${st(app)}"><h3>1 · App desktop ${tag(app,false,app?'pronta':'non attiva')}</h3><p>${esc(appMsg)}</p>
+  <p class="m">Nell'app desktop di Claude apri questa pagina, menu ⋯, Installa come app. Al primo uso l'app chiede il permesso di eseguire comandi sul computer: serve per <code>aws</code>, <code>tea</code> e <code>claude</code>. L'accesso completo è concesso solo ai colleghi dell'organizzazione.</p>
+  <div class="acts">${e.state==='install'?'<button type="button" class="btn pri" data-env="install">Installa come app</button>':''}${e.state==='installed'?'<button type="button" class="btn pri" data-env="open">Apri l\'app</button>':''}${e.state==='perm'?'<button type="button" class="btn pri" data-env="grant">Consenti l\'accesso al computer</button>':''}${e.state==='denied'?'<button type="button" class="btn" data-env="manage">Apri i permessi</button>':''}</div></div>
+ ${M.bucket?`<div class="step ${st(e.aws,na)}"><h3>2 · Bucket dei documenti: profilo <code>${esc(M.profile)}</code> ${tag(e.aws,na)}</h3>
+  <p>I documenti condivisi stanno in <code>${esc(M.bucket)}</code>. Serve la AWS CLI versione 2.13 o successiva ${e.tools.aws?'(trovata: <code>'+esc(e.tools.aws)+'</code>)':app?'(non trovata nel PATH)':''} e un profilo con le chiavi del bucket.</p>
+  <p><b>Una volta sola</b>, nel terminale. Le chiavi (Access Key ID e Secret Access Key) te le dà chi amministra lo storage: incollale quando il primo comando le chiede e non scriverle altrove.</p>
+  ${cmd('brew install awscli')}
+  ${cmd('aws configure --profile '+M.profile)}
+  <p class="m">Alle due domande successive rispondi <code>us-east-1</code> come regione e <code>json</code> come formato.</p>
+  ${cmd('aws configure set endpoint_url '+M.endpoint+' --profile '+M.profile)}
+  ${cmd('aws configure set s3.addressing_style path --profile '+M.profile)}
+  <p><b>Prova</b>: deve elencare le cartelle del bucket, senza errori.</p>
+  ${cmd('aws s3 ls '+BROOT+' --profile '+M.profile)}
+  ${M.bucket_note?'<p class="m">'+esc(M.bucket_note)+'</p>':''}${e.awsErr?'<p class="msg err">Risposta di aws: '+esc(e.awsErr)+'</p>':''}</div>`:''}
+ <div class="step ${st(e.tea,na)}"><h3>3 · Forgejo: client <code>tea</code> ${tag(e.tea,na)}</h3>
+  <p>Le proposte diventano issue di <code>${esc(M.repo)}</code> con <code>tea</code>, a nome tuo. ${e.tools.tea?'Trovato: <code>'+esc(e.tools.tea)+'</code>.':app?'Non trovato nel PATH.':''} ${app&&e.tools.tea&&!e.tea?'Manca il login su '+esc(M.host.replace('https://',''))+'.':''}</p>
+  ${cmd('brew install tea')}
+  <p>Crea un token personale in Forgejo (Impostazioni, Applicazioni, permessi di scrittura su issue e repository), poi:</p>
+  ${cmd('tea login add --name forge --url '+M.host)}
+  <div class="acts"><button type="button" class="btn" data-env="refresh" ${app&&e.tea&&S.canWrite?'':'disabled'}>Rileggi le issue da Forgejo</button><span class="msg" id="refmsg"></span></div></div>
+ <div class="step ${st(!!e.tools.claude,na)}"><h3>4 · Claude locale ${tag(!!e.tools.claude,na)}</h3>
+  <p>Nell'app la chat usa il tuo Claude Code, che legge il repository in sola lettura. ${e.tools.claude?'Trovato: <code>'+esc(e.tools.claude)+'</code>.':app?'Non trovato: la chat usa il Claude della pagina, che conosce solo ciò che vede qui.':''}</p>
+  <form id="repoform" class="acts" style="align-items:flex-end"><label class="fld" style="margin:0;flex:1 1 320px">Cartella del repository ${esc(M.name)} su questo computer<input name="repo" value="${esc(e.repo)}" placeholder="~/Development/${esc(M.repo.split('/').pop())}"></label><button class="btn" type="submit">Salva</button><span class="msg">${e.repo?(e.repoOk===false?'Cartella non trovata, o non è un repository git.':e.repoOk?'Cartella valida.':''):'Senza cartella la chat locale non legge il codice.'}</span></form></div>
+ <p class="m">Fotografia dei dati: ${esc(fmtD(M.at,{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}))}. Flussi, domande e storia si aggiornano ripubblicando la fotografia da una sessione di Claude Code nel repository.</p>`}
+
+/* ---------- navigation ---------- */
+const VIEWS=['oggi','decisioni','release','collaudo','issue','storia','documenti','proposte','configura'].filter(v=>v==='collaudo'?!!(C||M.collaudo):v==='documenti'?!!M.bucket:true);
+document.querySelectorAll('#tabs button').forEach(b=>b.hidden=!VIEWS.includes(b.dataset.tab));
+const RENDER={oggi:renderOggi,decisioni:renderDec,release:renderRelease,collaudo:renderCollaudo,issue:renderIssues,storia:renderStoria,documenti:renderDocs,proposte:renderProps,configura:renderConf};
+function show(v,noHash){if(!VIEWS.includes(v))v='oggi';S.view=v;
+ document.querySelectorAll('[data-view]').forEach(e=>e.classList.toggle('on',e.dataset.view===v));
+ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===v));
+ RENDER[v]();if(!noHash){try{history.replaceState(null,'','#'+v)}catch(e){}}}
+const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest('.detail, #wfform'))};
+const rerender=(...vs)=>{for(const v of vs){if(v===S.view){if(!typing())RENDER[v]()}else if(v==='proposte')RENDER[v]()}};
+let toastT;const toast=t=>{const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,2600)};
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.tab)});
+addEventListener('hashchange',()=>show(location.hash.slice(1),true));
+const SUBS={dsub:['dec',renderDec],isub:['issue',renderIssues],ssub:['storia',renderStoria],psub:['prop',renderProps],rsub:['rel',renderRelease],csub:['col',renderCollaudo]};
+for(const[id,[k,fn]]of Object.entries(SUBS))$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.f[k]=b.dataset.s;fn()});
+$('ifilt').addEventListener('input',e=>{S.f.q=e.target.value;renderIssues()});
+$('rfilt').addEventListener('input',e=>{S.f.rq=e.target.value;renderRelease()});
+$('main').addEventListener('click',async e=>{const t=e.target;
+ const c=t.closest('[data-copy]');if(c){try{await navigator.clipboard.writeText(c.dataset.copy);const o=c.textContent;c.textContent='Copiato';setTimeout(()=>c.textContent=o,1300)}catch(x){c.textContent='Copia a mano'}return}
+ const w=t.closest('[data-wf]');if(w){selWf(w.dataset.wf);return}
+ const wg=t.closest('[data-wfgo]');if(wg){show('oggi');selWf(wg.dataset.wfgo);return}
+ const dc=t.closest('[data-dec]');if(dc){S.f.dec='tutte';show('decisioni');select('decisioni',dc.dataset.dec);return}
+ const g=t.closest('[data-goto]');if(g){if(g.dataset.f)S.f.issue=g.dataset.f;show(g.dataset.goto);return}
+ const hi=t.closest('[data-hist]');if(hi){e.preventDefault();S.f.storia='registro';show('storia');select('storia','h'+hi.dataset.hist);return}
+ const ask=t.closest('[data-ask]');if(ask){openChat();$('cin').value=ask.dataset.ask;$('cin').focus();return}
+ const at=t.closest('[data-attach]');if(at){setAttach(at.dataset.attach);return}
+ const ev=t.closest('[data-env]');if(ev){envAction(ev.dataset.env,ev);return}
+ const dd=t.closest('[data-doc]');if(dd){docAction(dd.dataset.doc,dd);return}
+ const rl=t.closest('[data-rel]');if(rl){relAction(rl.dataset.rel,rl);return}
+ const rg=t.closest('[data-relgo]');if(rg){S.f.rel='cernita';S.f.rq='';$('rfilt').value='';show('release');select('release','i'+rg.dataset.relgo);return}
+ if(t.closest('a,button,input,select,textarea,label'))return;
+ const r=t.closest('.row');if(r)select(r.closest('[data-view]').dataset.view,r.dataset.k)});
+$('main').addEventListener('keydown',e=>{const r=e.target.closest('.row');if(!r||e.target!==r)return;
+ if(e.key==='Enter'||e.key===' '){e.preventDefault();select(r.closest('[data-view]').dataset.view,r.dataset.k);return}
+ if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;const all=[...r.closest('table').querySelectorAll('.row')],x=all[all.indexOf(r)+(e.key==='ArrowDown'?1:-1)];
+ if(x){e.preventDefault();x.focus();select(r.closest('[data-view]').dataset.view,x.dataset.k)}});
+
+/* ---------- search ---------- */
+const norm=t=>String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+function searchIndex(){const X=[];
+ allItems().forEach(i=>X.push({k:(i.kind==='pr'?'PR':'Issue')+' #'+i.n,l:i.title,x:i.labels.join(' '),go:()=>{S.f.issue='tutte';S.f.q='';$('ifilt').value='';show('issue');select('issue',i.kind+i.n)}}));
+ decRows().forEach(d=>X.push({k:'Domanda '+d.k,l:d.title,x:d.text.slice(0,300),go:()=>{S.f.dec='tutte';show('decisioni');select('decisioni',d.id)}}));
+ WF.forEach(w=>X.push({k:'Flusso '+w.wave,l:wfName(w.n),x:w.title,go:()=>{show('oggi');selWf(w.n)}}));
+ D.history.forEach((h,i)=>X.push({k:'Storia '+h.date,l:h.title,x:h.text.slice(0,400),go:()=>{S.f.storia='registro';show('storia');select('storia','h'+i)}}));
+ S.docs.forEach(d=>X.push({k:'Documento',l:d.name,x:(d.summary||'')+' '+(d.text||'').slice(0,2000),go:()=>{show('documenti');select('documenti',d.id)}}));
+ S.drafts.forEach(p=>X.push({k:'Proposta',l:p.title,x:p.body||'',go:()=>{S.f.prop={bozza:'bozze',creata:'create',scartata:'scartate'}[p.status];show('proposte');select('proposte',p.id)}}));
+ D.closed.forEach(i=>X.push({k:'Chiusa #'+i.n,l:i.title,x:'',url:ISSUE_URL(i.n)}));return X}
+let HITS=[];
+const doSearch=()=>{const q=norm($('hq').value.trim()),box=$('hres');if(q.length<2){box.hidden=true;return}const ws=q.split(/\s+/);
+ HITS=searchIndex().filter(e=>{const h=norm(e.k+' '+e.l+' '+e.x);return ws.every(w=>h.includes(w))}).slice(0,30);
+ box.innerHTML=HITS.length?HITS.map((e,i)=>`<button type="button" data-i="${i}"><i>${esc(e.k)}</i>${esc(e.l)}</button>`).join(''):'<p>Nessun risultato.</p>';box.hidden=false};
+$('hq').addEventListener('input',doSearch);$('hq').addEventListener('focus',doSearch);
+$('hq').addEventListener('keydown',e=>{if(e.key==='Escape'){$('hres').hidden=true}if(e.key==='ArrowDown'){const b=$('hres').querySelector('button');if(b){e.preventDefault();b.focus()}}});
+$('hres').addEventListener('keydown',e=>{const b=e.target.closest('button');if(!b)return;if(e.key==='ArrowDown'){e.preventDefault();(b.nextElementSibling||b).focus()}if(e.key==='ArrowUp'){e.preventDefault();(b.previousElementSibling||$('hq')).focus()}});
+$('hres').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;const h=HITS[+b.dataset.i];$('hres').hidden=true;if(h.go)h.go();else if(h.url){const a=document.createElement('a');a.href=h.url;a.target='_blank';a.rel='noopener';a.click()}});
+document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('hres').hidden=true});
+
+/* ---------- shared store ---------- */
+const setCloud=(cls,t)=>{const c=$('cloud');c.className='cloud '+cls;c.textContent=t};
+async function resolveNames(){if(!user?.profiles)return;const ids=[...new Set([...S.docs,...S.drafts].flatMap(x=>[x.by,x.createdBy]).concat(Object.values(S.dec).map(x=>x.by),Object.values(S.wf).map(x=>x.by),Object.values(S.selx).map(x=>x.by),S.giro.map(x=>x.by)).filter(Boolean))].filter(i=>!S.names[i]);
+ if(!ids.length)return;try{const ps=await user.profiles(ids);for(const i of ids)S.names[i]=(ps[i]&&ps[i].name)||'Qualcuno';rerender('documenti','proposte','decisioni','release')}catch(e){}}
+const save=async(path,data,msg)=>{if(!db){if(msg){msg.textContent='Archivio condiviso non raggiungibile: non salvato.';msg.className='msg err'}return false}
+ try{await db.doc(path).set(data);if(msg){msg.textContent='Salvato.';msg.className='msg'}toast('Salvato nell\'archivio condiviso');return true}
+ catch(e){if(msg){msg.textContent=e&&e.code==='invalid_argument'?'Non salvato: il tuo livello di condivisione è di sola lettura.':'Non salvato: '+((e&&e.code)||'errore')+'.';msg.className='msg err'}if(e&&e.code==='invalid_argument'){S.canWrite=false}return false}};
+async function initCloud(){const t0=Date.now();while(!window.claude?.use){if(Date.now()-t0>8000)break;await wait(100)}
+ const c=window.claude;if(!c?.use){setCloud('off','archivio non disponibile');initEnv(null);return}
+ c.use('desktop').then(d=>initEnv(d),()=>initEnv(null));
+ c.use('sample').then(s=>{sample=s;chatMode()},()=>{});
+ [db,user]=await Promise.all([c.use('db').catch(()=>null),c.use('user').catch(()=>null)]);
+ if(user){try{uid=await user.id?.();const w=await user.can?.('data.write');if(w===false)S.canWrite=false}catch(e){}}
+ if(!db){setCloud('off','archivio non disponibile');S.canWrite=false;RENDER[S.view]();return}
+ setCloud('','archivio: collego…');const timer=setTimeout(()=>setCloud('off','archivio non raggiunto'),10000);
+ const fresh=sn=>{if(!sn.metadata.fromCache){clearTimeout(timer);setCloud('on','archivio collegato')}};
+ const dead=()=>{clearTimeout(timer);setCloud('off','archivio scollegato')};
+ const rows=sn=>sn.docs.map(d=>({id:d.id,...d.data()})),map=sn=>Object.fromEntries(sn.docs.map(d=>[d.id,d.data()]));
+ db.collection('docs').onSnapshot(sn=>{fresh(sn);S.docs=rows(sn);resolveNames();rerender('documenti')},dead);
+ db.collection('drafts').onSnapshot(sn=>{S.drafts=rows(sn);resolveNames();rerender('proposte','oggi')},dead);
+ db.collection('decisions').onSnapshot(sn=>{S.dec=map(sn);resolveNames();rerender('decisioni','oggi')},dead);
+ db.collection('wf').onSnapshot(sn=>{S.wf=map(sn);resolveNames();rerender('oggi')},dead);
+ db.collection('live').onSnapshot(sn=>{const x=sn.docs.find(d=>d.id==='issues'),y=sn.docs.find(d=>d.id==='release');S.live=x?x.data():null;S.rel=y?y.data():null;rerender('issue','oggi','decisioni','release','collaudo')},dead);
+ db.collection('sel').onSnapshot(sn=>{S.selx=map(sn);resolveNames();rerender('release','oggi','collaudo')},dead);
+ db.collection('giro').onSnapshot(sn=>{S.giro=rows(sn);resolveNames();rerender('release')},dead);
+ RENDER[S.view]()}
+
+/* ---------- forms ---------- */
+$('main').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,msg=f.querySelector('.msg'),fd=new FormData(f);
+ if(f.id==='wfform'){const n=S.sel.wf,st=fd.get('status'),note=String(fd.get('note')||'').trim();
+  if(!st&&!note){if(db){try{await db.doc('wf/'+n).delete();msg.textContent='Tornato allo stato dedotto.'}catch(x){msg.textContent='Non salvato.'}}return}
+  if(await save('wf/'+n,{status:st,note,by:uid||'',at:nowIso()},msg)){S.wf[n]={status:st,note,by:uid||'',at:nowIso()};renderOggi()}return}
+ if(f.id==='decform'){const id=f.dataset.id,o={status:fd.get('status'),note:String(fd.get('note')||'').trim(),by:uid||'',at:nowIso()};
+  if(await save('decisions/'+id,o,msg)){S.dec[id]=o;document.activeElement?.blur?.();renderDec()}return}
+ if(f.id==='docform'){const d=S.docs.find(x=>x.id===S.sel.documenti);if(!d)return;const{id,...rest}=d;await save('docs/'+id,{...rest,summary:String(fd.get('summary')||'').trim()},msg);return}
+ if(f.id==='selform'){const n=+f.dataset.n,act=e.submitter?.dataset.act||'save',cur=S.selx[n]||{},note=String(fd.get('note')||'').trim();
+  if(act==='clear'){if(db){try{await db.doc('sel/'+n).delete();delete S.selx[n];toast('Scelta tolta')}catch(x){msg.textContent='Non salvato.';msg.className='msg err';return}}document.activeElement?.blur?.();renderRelease();return}
+  if(act==='up'||act==='down'){const ns=chosen().map(i=>i.n),k=ns.indexOf(n),j=k+(act==='up'?-1:1);if(k<0||j<0||j>=ns.length)return;[ns[k],ns[j]]=[ns[j],ns[k]];
+   for(const[x,m]of ns.entries()){if((S.selx[m].ord||0)!==x+1){const v={...S.selx[m],ord:x+1};if(!await save('sel/'+m,v,msg))return;S.selx[m]=v}}document.activeElement?.blur?.();renderRelease();return}
+  const mark=act==='save'?(cur.mark||''):act;if(!MARK[mark]){msg.textContent='Scegli Dentro, Forse o Fuori.';return}
+  const ord=mark==='dentro'?(cur.mark==='dentro'&&cur.ord?cur.ord:Math.max(0,...Object.values(S.selx).filter(x=>x.mark==='dentro').map(x=>x.ord||0))+1):0;
+  const v={mark,ord,note,by:uid||'',at:nowIso()};if(await save('sel/'+n,v,msg)){S.selx[n]=v;document.activeElement?.blur?.();renderRelease()}return}
+ if(f.id==='giroform'){const v=S.giro.find(x=>x.id===f.dataset.id);if(!v)return;const act=e.submitter?.dataset.act||'save',{id,...rest}=v;
+  const cur={...rest,titolo:String(fd.get('titolo')??v.titolo).trim(),n:String(fd.get('n')??v.n??'').trim(),chi:String(fd.get('chi')??v.chi??'').trim(),testo:String(fd.get('testo')??v.testo??''),stato:act==='save'?(v.stato||'bozza'):act};
+  if(!cur.titolo){msg.textContent='Manca il titolo.';msg.className='msg err';return}
+  if(await save('giro/'+id,cur,msg)){Object.assign(v,cur);document.activeElement?.blur?.();renderRelease()}return}
+ if(f.id==='repoform'){S.env.repo=String(fd.get('repo')||'').trim();ls.set(LK+'repo',S.env.repo);S.sid=null;await checkEnv();return}
+ if(f.id==='propform'){const p=S.drafts.find(x=>x.id===f.dataset.id);if(!p)return;const act=e.submitter?.dataset.act||'save';
+  const{id,...rest}=p,cur={...rest,title:String(fd.get('title')??p.title).trim(),body:String(fd.get('body')??p.body),labels:fd.has('title')?fd.getAll('lab'):p.labels};
+  if(act==='drop'){await save('drafts/'+id,{...cur,status:'scartata'},msg);return}
+  if(act==='restore'){await save('drafts/'+id,{...cur,status:'bozza'},msg);return}
+  if(!cur.title){msg.textContent='Manca il titolo.';msg.className='msg err';return}
+  if(act==='save'){await save('drafts/'+id,cur,msg);return}
+  const b=e.submitter;if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Conferma: crea in '+M.repo;msg.textContent='L\'issue sarà pubblica nel repository, a nome tuo.';msg.className='msg';return}
+  b.disabled=true;msg.textContent='Creo l\'issue…';
+  try{const r=await createIssue(cur);await save('drafts/'+id,{...cur,status:'creata',n:r.n,url:r.url,createdBy:uid||'',createdAt:nowIso()},msg);msg.textContent='Issue creata'+(r.n?': #'+r.n:'')+'.';S.f.prop='create'}
+  catch(x){b.disabled=false;b.dataset.armed='';b.textContent='Crea su Forgejo';msg.textContent='Non creata: '+x.message;msg.className='msg err'}}
+});
+$('pnew').addEventListener('click',async()=>{const id=rid();S.f.prop='bozze';
+ if(await save('drafts/'+id,{title:'[TASK] ',body:'## Context\n\n## Proposal\n\n## Acceptance\n',labels:[],status:'bozza',by:uid||'',at:nowIso(),src:'a mano'},null)){S.sel.proposte=id;renderProps()}
+ else $('pdet').innerHTML='<p class="empty">Archivio condiviso non raggiungibile: la proposta non si può salvare da qui.</p>'});
+
+/* ---------- local machine (installed app only) ---------- */
+const q=s=>"'"+String(s).replace(/'/g,"'\\''")+"'";
+let SHELL='/bin/zsh';
+const run=async(inner,opts={})=>{if(!desktop?.childProcess)throw new Error('comandi non disponibili in questa vista');
+ return desktop.childProcess.exec(`${SHELL} -lc ${q(inner)}`,{timeout:120000,...opts})};
+const tail=r=>((r.stderr||'').trim()||(r.stdout||'').trim()).split('\n').slice(-3).join(' ').slice(0,300);
+async function initEnv(d){desktop=d;const e=S.env;
+ if(!d?.fs){const st=await d?.install?.state?.().catch(()=>'unavailable');e.state=st==='available'?'install':st==='installed'?'installed':'browser';chatMode();rerender('configura','documenti','proposte');return}
+ drawIcon();
+ const p=await d.permissions.state('full-access').catch(()=>'unavailable');e.perm=p;
+ if(p==='granted'){e.state='ready';await checkEnv()}else{e.state=p==='denied'?'denied':'perm';chatMode();rerender('configura','documenti','proposte')}}
+async function checkEnv(){const e=S.env;if(e.state!=='ready'||!desktop?.fs){rerender('configura');return}
+ try{SHELL=await desktop.fs.exists('/bin/zsh')?'/bin/zsh':'/bin/bash';
+  const r=await run('for c in claude tea aws; do printf "%s=" "$c"; command -v "$c" || echo; done');
+  e.tools={};for(const l of (r.stdout||'').split('\n')){const m=l.match(/^(claude|tea|aws)=(\/.*)$/);if(m)e.tools[m[1]]=m[2].trim()}
+  e.tea=false;if(e.tools.tea){const t=await run('tea login list');e.tea=t.code===0&&(t.stdout||'').includes(M.host.replace('https://',''))}
+  e.aws=false;e.awsErr='';if(e.tools.aws&&M.bucket){const a=await run(`aws s3 ls ${q(BROOT)} --profile ${q(M.profile)}`,{timeout:30000});e.aws=a.code===0;if(!e.aws)e.awsErr=tail(a)}
+  e.repoOk=null;if(e.repo){const base=e.repo.replace(/\/+$/,'');e.repoOk=await desktop.fs.exists(base+'/.git').catch(()=>false)}
+ }catch(x){e.awsErr=e.awsErr||String(x.message||x)}
+ chatMode();rerender('configura','documenti','proposte')}
+async function refreshIssues(){const o={cwd:S.env.repoOk?S.env.repo:undefined};
+ const r=await run(`tea issues list --repo ${q(M.repo)} --state open --kind issues --limit 300 --output json --fields index,title,state,author,labels,assignees,milestone,created,updated,url,body`,o);
+   if(r.code!==0)throw new Error(tail(r)||'tea ha risposto con un errore');
+   const arr=JSON.parse(r.stdout),list=v=>Array.isArray(v)?v.map(String):String(v||'').split(/,\s*|\s+/).filter(Boolean);
+   if(!Array.isArray(arr)||!arr.length||!arr.every(x=>x.index&&x.title))throw new Error('risposta di tea non riconosciuta');
+   let v=arr.map(x=>({n:+x.index,title:String(x.title),state:'open',labels:list(x.labels),assignees:list(x.assignees),milestone:String(x.milestone||''),wave:(list(x.labels).find(l=>l.startsWith(LB.wave))||'').slice(LB.wave.length),author:String(x.author||''),created:String(x.created||'').slice(0,10),updated:String(x.updated||'').slice(0,10),closed:'',comments:0,url:String(x.url||ISSUE_URL(x.index)),body:String(x.body||'').slice(0,3000)}));
+   if(JSON.stringify(v).length>200000)v=v.map(x=>({...x,body:x.body.slice(0,800)}));
+ const live={at:nowIso(),by:uid||'',v};if(!await save('live/issues',live,null))throw new Error('issue lette ma non salvate nell\'archivio condiviso');S.live=live;
+ const m=await run(`tea milestones list --repo ${q(M.repo)} --state open --output json --fields title,items_open,items_closed`,o);
+ if(m.code===0){try{const ms=JSON.parse(m.stdout).map(x=>({title:String(x.title),state:'open',open:+x.items_open||0,closed:+x.items_closed||0})).filter(x=>x.title);const rel={at:nowIso(),by:uid||'',ms};if(await save('live/release',rel,null))S.rel=rel}catch(e){}}
+ return v.length}
+async function relAction(a,btn){const msg=$('relmsg'),say=(t,err)=>{if(msg){msg.textContent=t;msg.className='msg'+(err?' err':'')}};
+ if(a==='newvoce'){const id=rid();if(await save('giro/'+id,{titolo:'Nuova voce',chi:'',n:'',testo:'',stato:'bozza',by:uid||'',at:nowIso(),src:'a mano'},null)){S.sel.release='g'+id;renderRelease()}return}
+ if(a==='clean'){if(!db)return;for(const n of doneSel()){try{await db.doc('sel/'+n).delete();delete S.selx[n]}catch(x){say('Non salvato.',1);return}}renderRelease();return}
+ if(a!=='sync')return;const ms=nextMs(),title=ms?ms.title:NEXT,ch=chosen();
+ const add=ch.filter(i=>i.milestone!==title).map(i=>i.n),rem=ms?openIssues().filter(i=>i.milestone===title&&markOf(i.n)!=='dentro').map(i=>i.n):[];
+ const plan=(ms?'':`creo la milestone «${title}», `)+`${add.length} issue da mettere${add.length?' ('+add.map(n=>'#'+n).join(' ')+')':''}, ${rem.length} da togliere${rem.length?' ('+rem.map(n=>'#'+n).join(' ')+')':''}`;
+ if(btn.dataset.armed!==plan){btn.dataset.armed=plan;btn.textContent='Conferma su '+M.repo;say('Su Forgejo, a nome tuo: '+plan+'.');return}
+ btn.disabled=true;say('Allineo la milestone…');
+ try{const o={cwd:S.env.repoOk?S.env.repo:undefined},ok=r=>{if(r.code!==0)throw new Error(tail(r)||'tea ha risposto con un errore')};
+  if(!ms)ok(await run(`tea milestones create --repo ${q(M.repo)} --title ${q(title)} --description ${q('Issues chosen for the next release.')}`,o));
+  if(add.length)ok(await run(`tea issues edit --repo ${q(M.repo)} --milestone ${q(title)} ${add.join(' ')}`,o));
+  if(rem.length)ok(await run(`tea issues edit --repo ${q(M.repo)} --milestone '' ${rem.join(' ')}`,o));
+  await refreshIssues();renderRelease();const m2=$('relmsg');if(m2)m2.textContent='Milestone allineata.'}
+ catch(x){renderRelease();const m2=$('relmsg');if(m2){m2.textContent='Non riuscito: '+(x.message||x);m2.className='msg err'}}}
+async function envAction(a,btn){const d=desktop,msg=$('refmsg');
+ try{if(a==='install'){await d.install.request()}
+  else if(a==='open'){await d.install.open?.()}
+  else if(a==='manage'){await d.permissions.manage();await initEnv(d)}
+  else if(a==='grant'){const r=await d.permissions.request(['full-access']);if(r['full-access']==='granted'){S.env.state='ready';await checkEnv()}else await initEnv(d)}
+  else if(a==='refresh'){btn.disabled=true;msg.textContent='Leggo le issue…';const n=await refreshIssues();msg.textContent=`Rilette ${n} issue aperte.`;msg.className='msg';btn.disabled=false}
+ }catch(x){if(msg){msg.textContent='Non riuscito: '+(x.message||x);msg.className='msg err'}if(btn)btn.disabled=false}}
+$('recheck').addEventListener('click',()=>desktop?initEnv(desktop):renderConf());
+async function drawIcon(){try{const r=await fetch('icon.png');if(!r.ok)return;const b=await r.blob(),u=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(b)});await desktop.app.dock.setIcon(u)}catch(e){}}
+
+/* issues on Forgejo */
+async function createIssue(p){const tmp=(await desktop.os.tmpdir()).replace(/\/+$/,'')+'/regia-issue-'+rid()+'.md';
+ await desktop.fs.writeFile(tmp,p.body||'','utf8');
+ try{const r=await run(`tea issues create --repo ${q(M.repo)} --title ${q(p.title)} --description-file ${q(tmp)}${(p.labels||[]).length?' --labels '+q(p.labels.join(',')):''}`,{cwd:S.env.repoOk?S.env.repo:undefined});
+  if(r.code!==0)throw new Error(tail(r)||'tea ha risposto con un errore');
+  const out=(r.stdout||'')+(r.stderr||''),m=out.match(/\/issues\/(\d+)/)||out.match(/#(\d+)/);
+  return {n:m?+m[1]:null,url:m?ISSUE_URL(m[1]):`${M.host}/${M.repo}/issues`}}
+ finally{desktop.fs.rm(tmp).catch(()=>{})}}
+
+/* documents in the bucket */
+const TEXTY=/\.(md|markdown|txt|csv|tsv|json|xml|html?|ya?ml|rst|log)$/i;
+const slug=n=>n.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,90)||'documento';
+async function upload(files){const msg=$('upmsg');if(!(canLocal()&&S.env.aws)){msg.textContent='Caricamento non disponibile qui: vedi Configura.';return}
+ const tmpdir=(await desktop.os.tmpdir()).replace(/\/+$/,'');let done=0;
+ for(const f of files){if(f.size>25*1048576){msg.textContent=`${f.name} supera i 25 MB: non caricato.`;continue}
+  msg.textContent=`Carico ${f.name}…`;const id=rid(),key=`${new Date().toISOString().slice(0,10)}-${id}-${slug(f.name)}`,tmp=`${tmpdir}/regia-up-${id}-${slug(f.name)}`;
+  try{await desktop.fs.writeFile(tmp,new Uint8Array(await f.arrayBuffer()));
+   const r=await run(`aws s3 cp ${q(tmp)} ${q(M.bucket+key)} --profile ${q(M.profile)} --only-show-errors`,{timeout:300000});
+   if(r.code!==0)throw new Error(tail(r)||'aws ha risposto con un errore');
+   const text=TEXTY.test(f.name)||/^text\//.test(f.type)?(await f.text()).slice(0,60000):'';
+   if(!await save('docs/'+id,{name:f.name,key,size:f.size,type:f.type||'',by:uid||'',at:nowIso(),text,summary:''},null))throw new Error('caricato nel bucket ma non registrato nell\'archivio');
+   done++;S.sel.documenti=id}
+  catch(x){msg.textContent=`${f.name}: ${x.message}`;msg.className='msg err';await wait(2500);msg.className='m'}
+  finally{desktop.fs.rm(tmp).catch(()=>{})}}
+ msg.textContent=done?`${done} ${done===1?'documento caricato':'documenti caricati'}. Chiedi alla chat di riassumerli o di proporre issue.`:msg.textContent}
+$('upbtn').addEventListener('click',()=>$('upfile').click());
+$('upfile').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)});
+const drop=$('drop');['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>{const fs=[...(e.dataTransfer?.files||[])];if(fs.length)upload(fs)});
+async function fetchDoc(d){const dir=(await desktop.os.tmpdir()).replace(/\/+$/,'')+'/regia-docs';await desktop.fs.mkdir(dir,{recursive:true});const path=`${dir}/${slug(d.name)}`;
+ const r=await run(`aws s3 cp ${q(M.bucket+d.key)} ${q(path)} --profile ${q(M.profile)} --only-show-errors`,{timeout:300000});if(r.code!==0)throw new Error(tail(r)||'aws ha risposto con un errore');return {dir,path}}
+async function docAction(a,btn){const d=S.docs.find(x=>x.id===S.sel.documenti),msg=$('docmsg');if(!d)return;const{id,...rest}=d;
+ try{if(a==='open'){msg.textContent='Scarico…';const{path}=await fetchDoc(d);await desktop.shell.openPath(path);msg.textContent='Aperto dalla copia temporanea.'}
+  else if(a==='del'){if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.textContent='Conferma: elimina dal bucket';msg.textContent='Il file sparisce per tutti e non si recupera.';return}
+   msg.textContent='Elimino…';const r=await run(`aws s3 rm ${q(M.bucket+d.key)} --profile ${q(M.profile)} --only-show-errors`);if(r.code!==0)throw new Error(tail(r));await db.doc('docs/'+id).delete();msg.textContent='Eliminato.'}
+  else if(a==='sum'){btn.disabled=true;msg.textContent='Claude legge il documento…';const ask='Scrivi in italiano un riassunto di massimo 12 righe di questo documento di progetto: di cosa parla, decisioni, richieste, scadenze. Chiudi con una riga che inizia con "Impatto sul progetto:". Solo il riassunto, senza premesse.';let out='';
+   if(canLocal()&&S.env.tools.claude&&S.env.aws){const{dir,path}=await fetchDoc(d);const r=await run(`claude -p --output-format json --allowedTools Read`,{cwd:dir,input:`${ask}\n\nIl documento è il file ${path}: leggilo con Read.`,timeout:600000});out=parseClaude(r).text}
+   else if(sample&&d.text){out=(await sample(`${ask}\n\n<documento nome="${d.name}">\n${d.text.slice(0,40000)}\n</documento>`,{cache:false})).text}
+   else throw new Error(d.text?'Claude non è disponibile in questa vista':'da qui Claude non può leggere il file: aprilo dall\'app installata');
+   if(!out.trim())throw new Error('risposta vuota');await save('docs/'+id,{...rest,summary:out.trim()},msg);btn.disabled=false}
+ }catch(x){msg.textContent='Non riuscito: '+(x.message||x.code||x);msg.className='msg err';if(btn)btn.disabled=false}}
+
+/* ---------- chat ---------- */
+const localChat=()=>canLocal()&&!!S.env.tools.claude;
+function chatMode(){$('cmode').textContent=localChat()?(S.env.repoOk?`Claude locale, in sola lettura su ${S.env.repo}`:'Claude locale, senza cartella del repository (vedi Configura)'):sample?'Claude della pagina: conosce solo ciò che vedi qui':'Chat non disponibile in questa vista';
+ $('csend').disabled=S.busy||!(localChat()||sample)}
+const openChat=()=>{$('chat').classList.add('on');$('chatbtn').setAttribute('aria-expanded','true');ls.set(LK+'chat','1');chatMode();renderChat()};
+const closeChat=()=>{$('chat').classList.remove('on');$('chatbtn').setAttribute('aria-expanded','false');ls.set(LK+'chat','0')};
+$('chatbtn').addEventListener('click',()=>$('chat').classList.contains('on')?closeChat():openChat());
+$('cclose').addEventListener('click',closeChat);
+$('cnew').addEventListener('click',()=>{S.chat=[];S.sid=null;persistChat();renderChat()});
+const QUICK=['Cosa blocca il cammino critico e chi deve muoversi?','Prepara le domande da portare al '+CL+', in ordine di urgenza.','Quali issue aperte sono senza assegnatario da più tempo?','Proponi le issue che mancano leggendo l\'ultimo documento caricato.'];
+$('quick').innerHTML=QUICK.map(t=>`<button type="button">${esc(t)}</button>`).join('');
+$('quick').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('cin').value=b.textContent;$('cin').focus()}});
+const persistChat=()=>ls.set(LK+'chatlog',JSON.stringify({sid:S.sid,log:S.chat.slice(-40)}));
+try{const c=JSON.parse(ls.get(LK+'chatlog')||'null');if(c&&Array.isArray(c.log)){S.chat=c.log;S.sid=c.sid||null}}catch(e){}
+function renderChat(extra){const box=$('clog');box.innerHTML=(S.chat.length?'':'<p class="m">Chiedi del progetto, fatti preparare una domanda per il '+esc(CL)+', o fai leggere un documento: le issue proposte finiscono in Proposte, da confermare.</p>')+
+ S.chat.map(m=>m.role==='prop'?`<div class="prop">Proposta salvata: <button type="button" data-prop="${esc(m.id)}">${esc(m.text)}</button></div>`:`<div class="bub ${m.role==='user'?'u':m.role==='error'?'e':'a'}">${m.role==='user'?esc(m.text):rich(m.text)}</div>`).join('')+(extra||'');
+ box.scrollTop=box.scrollHeight;$('quick').hidden=S.chat.length>0}
+$('clog').addEventListener('click',e=>{const b=e.target.closest('[data-prop]');if(b){S.f.prop='bozze';show('proposte');select('proposte',b.dataset.prop)}});
+function setAttach(ref){const[k,id]=ref.split(':');let label='',text='';
+ if(k==='issue'){const i=allItems().find(x=>x.kind+x.n===id);if(!i)return;label=(i.kind==='pr'?'PR ':'Issue ')+'#'+i.n;text=`${label}: ${i.title}\nEtichette: ${i.labels.join(', ')||'nessuna'}\n\n${i.body||''}`}
+ else{const d=S.docs.find(x=>x.id===id);if(!d)return;label=d.name;text=`Documento "${d.name}"\nRiassunto: ${d.summary||'nessuno'}\n\n${(d.text||'').slice(0,30000)||'(testo non estratto: usa il riassunto)'}`}
+ S.attach={label,text};openChat();renderAttach();$('cin').focus()}
+function renderAttach(){const a=$('att');a.hidden=!S.attach;if(S.attach)a.innerHTML=`In allegato al prossimo messaggio: <b>${esc(S.attach.label)}</b> <button type="button" aria-label="Togli l'allegato">×</button>`}
+$('att').addEventListener('click',e=>{if(e.target.closest('button')){S.attach=null;renderAttach()}});
+const stateBrief=()=>{const I=openIssues();return [
+ `Progetto ${M.name}, repository ${M.repo} su ${M.host}. Fotografia del ${M.at}.`,
+ 'FLUSSI (onda, stato, dipendenze, domande al '+CL+'):',...WF.map(w=>`- #${w.n} ${wfName(w.n)} | ${w.wave} | ${WST[wfState(w)][1]} | aspetta: ${w.deps.map(d=>'#'+d).join(' ')||w.deps_text||'niente'} | domande: ${w.asks.join(',')||'nessuna'}${S.wf[w.n]?.note?' | nota: '+S.wf[w.n].note:''}`),
+ M.critical?'CAMMINO CRITICO: '+M.critical:'',
+ 'DOMANDE AL '+CL.toUpperCase()+':',...decRows().map(d=>`- ${d.k}. ${d.title} | ${DST[decState(d)][1]}${d.blocks.length?' | blocca '+d.blocks.map(b=>'#'+b).join(' '):''}${S.dec[d.id]?.note?' | nota: '+S.dec[d.id].note:''}`),
+ `ISSUE APERTE (${I.length}):`,...I.map(i=>`- #${i.n} ${i.title} [${i.labels.join(', ')}] ${i.assignees.length?'→ '+i.assignees.join(','):'(non assegnata)'} agg. ${i.updated}`),
+ 'PR APERTE:',...D.prs.map(p=>`- #${p.n} ${p.title} (${p.head}) | ${inTrain(p).length?'fuori dal treno: '+inTrain(p).join(', '):'nel treno della prossima release'} | issue: ${prefs(p).map(n=>'#'+n).join(' ')||'nessuna'}`),
+ 'PROSSIMA RELEASE, issue scelte in ordine:',...(chosen().length?chosen().map((i,k)=>`- ${k+1}. #${i.n} ${i.title} | ${progress(i)[1]}${S.selx[i.n].note?' | nota: '+S.selx[i.n].note:''}`):['- nessuna scelta ancora']),
+ C?`COLLAUDO (fotografia del ${C.at.slice(0,10)}): giro del ${GIRO}, ${C.prove.filter(p=>p.giro===GIRO).length} voci; da provare in tutto ${C.prove.filter(p=>p.stato==='da provare'&&!p.ok).length}; osservazioni senza risposta ${OBS.filter(o=>!o.verificata&&!o.risposta).length}.`:'',
+ 'ULTIME CONSEGNE:',...D.history.slice(0,12).map(h=>`- ${h.date} ${h.title}`),
+ 'DOCUMENTI CONDIVISI:',...(S.docs.length?S.docs.map(d=>`- ${d.name} (${(d.at||'').slice(0,10)}): ${(d.summary||'senza riassunto').slice(0,400)}`):['- nessuno']),
+ 'PROPOSTE GIÀ IN CODA:',...(S.drafts.filter(p=>p.status==='bozza').map(p=>'- '+p.title).concat(S.drafts.length?[]:['- nessuna']))].filter(Boolean).join('\n')};
+const RULES=()=>`Sei l'assistente di project management del progetto ${M.name}. Parli con chi tiene le fila del progetto. Rispondi in italiano, breve e concreto, partendo dalla risposta. Basati solo sullo stato qui sotto e su ciò che leggi; se un dato non c'è, dillo.
+Quando ti chiedono di proporre issue, o quando un documento rivela lavoro che non ha una issue, chiudi la risposta con un blocco così, e nient'altro dopo:
+\`\`\`proposte
+[{"title":"[TASK] ...","labels":["enhancement"],"body":"## Context\\n...\\n\\n## Proposal\\n...\\n\\n## Acceptance\\n- ..."}]
+\`\`\`
+Quando ti chiedono le voci di collaudo di un giro, chiudi invece con un blocco così, e nient'altro dopo:
+\`\`\`voci
+[{"titolo":"...","chi":"utente di prova con cui entrare, se lo sai","n":"#123","testo":"..."}]
+\`\`\`
+Regole per le voci: in italiano, per una tester non tecnica; una voce per ogni cosa da provare; il titolo è breve; n è il riferimento (#issue, o il numero dell'osservazione); il testo dice dove andare, cosa fare e cosa deve succedere, senza nomi di file, di branch o termini tecnici.
+Regole per le issue: titolo e descrizione in inglese; il titolo inizia con [TASK], [BUG], [FEATURE] o [QUESTION]; etichette solo tra: ${D.labels.join(', ')}; nessun assegnatario; nel testo non nominare mai strumenti di intelligenza artificiale né chi ha generato la proposta; niente dati personali. Non proporre ciò che ha già una issue aperta o una proposta in coda: cita il numero esistente.`;
+const parseClaude=r=>{const raw=(r.stdout||'').trim();let j=null;try{j=JSON.parse(raw)}catch(e){const l=raw.split('\n').filter(x=>x.startsWith('{')).pop();try{j=JSON.parse(l)}catch(x){}}
+ if(!j)throw new Error(tail(r)||'Claude locale non ha risposto');if(Array.isArray(j))j=j[j.length-1];if(j.is_error)throw new Error(String(j.result||'errore di Claude locale').slice(0,300));return {text:String(j.result||''),sid:j.session_id||null}};
+async function addDraft(p,src){const id=rid(),title=String(p.title||'').trim().slice(0,200);if(!title)return null;
+ const labels=(Array.isArray(p.labels)?p.labels:[]).map(String).filter(l=>D.labels.includes(l));
+ const ok=await save('drafts/'+id,{title,body:String(p.body||''),labels,status:'bozza',by:uid||'',at:nowIso(),src},null);return ok?{id,title}:null}
+async function harvestVoci(text,src){const m=text.match(/```voci\s*([\s\S]*?)```/);if(!m)return {text,n:0};let arr=[];try{arr=JSON.parse(m[1])}catch(e){return {text:text.replace(m[0],'').trim()+'\n\n(Le voci non erano leggibili: chiedi di riscriverle.)',n:0}}
+ let n=0;for(const v of (Array.isArray(arr)?arr:[arr]).slice(0,20)){const titolo=String(v.titolo||'').trim().slice(0,160);if(!titolo)continue;
+  if(await save('giro/'+rid(),{titolo,chi:String(v.chi||'').slice(0,60),n:String(v.n||'').slice(0,40),testo:String(v.testo||'').slice(0,1500),stato:'bozza',by:uid||'',at:nowIso(),src},null))n++}
+ return {text:(text.replace(m[0],'').trim()||'Ho preparato le voci.')+(n?`\n\n${n} voci salvate in Release, Bozza del giro.`:'\n\nLe voci non sono state salvate: archivio non raggiungibile o sola lettura.'),n}}
+async function harvest(text,src){const m=text.match(/```proposte\s*([\s\S]*?)```/);if(!m)return {text,saved:[]};let arr=[];try{arr=JSON.parse(m[1])}catch(e){return {text:text.replace(m[0],'').trim()+'\n\n(Le proposte non erano leggibili: chiedi di riscriverle.)',saved:[]}}
+ const saved=[];for(const p of (Array.isArray(arr)?arr:[arr]).slice(0,12)){const d=await addDraft(p,src);if(d)saved.push(d)}
+ return {text:text.replace(m[0],'').trim()||(saved.length?'Ho preparato le proposte.':''),saved,lost:(Array.isArray(arr)?arr.length:1)-saved.length}}
+$('cform').addEventListener('submit',async e=>{e.preventDefault();const inp=$('cin'),msg=inp.value.trim();if(!msg||S.busy)return;if(!(localChat()||sample)){return}
+ const att=S.attach;S.attach=null;renderAttach();inp.value='';
+ const full=att?`${msg}\n\n<allegato titolo="${att.label}">\n${att.text}\n</allegato>`:msg;
+ S.chat.push({role:'user',text:att?`${msg}\n[allegato: ${att.label}]`:msg,full});S.busy=true;chatMode();
+ const t0=Date.now(),tick=setInterval(()=>{const w=$('working');if(w)w.textContent=`Claude sta lavorando… ${Math.round((Date.now()-t0)/1000)} s`},1000);
+ renderChat('<div class="bub a" id="working">Claude sta lavorando…</div>');
+ try{let out='',src='';
+  if(localChat()){src='chat, Claude locale';const first=!S.sid;
+   const prompt=first?`${RULES()}\n${S.env.repoOk?'Sei nella cartella del repository: puoi leggere '+ROAD+', docs/ e il codice con Read, Grep e Glob. Non modificare nulla e non eseguire comandi.':'Non hai accesso al repository: usa solo lo stato qui sotto.'}\n\n<stato>\n${stateBrief()}\n</stato>\n\n${full}`:full;
+   const args='claude -p --output-format json'+(S.sid?' --resume '+q(S.sid):'')+' --allowedTools Read Grep Glob';
+   const r=await run(args,{cwd:S.env.repoOk?S.env.repo:undefined,input:prompt,timeout:900000});const p=parseClaude(r);out=p.text;S.sid=p.sid||S.sid}
+  else{src='chat, Claude della pagina';const hist=S.chat.filter(m=>m.role==='user'||m.role==='assistant').slice(-14);while(hist.length&&hist[0].role!=='user')hist.shift();
+   const msgs=hist.map((m,i)=>({role:m.role,content:(i===0?`${RULES()}\n\n<stato>\n${stateBrief()}\n</stato>\n\n`:'')+(m.full||m.text)}));
+   const tools=[{name:'leggi_issue',description:'Legge la descrizione completa di una issue o PR aperta, dato il numero.',inputSchema:{type:'object',properties:{n:{type:'number'}},required:['n']},execute:({n})=>{const i=allItems().find(x=>x.n===+n);if(!i)throw new Error('issue non trovata tra le aperte');return {n:i.n,title:i.title,labels:i.labels,body:(i.body||'').slice(0,6000)}}},
+    {name:'leggi_documento',description:'Legge riassunto e testo di un documento condiviso, dato il nome (anche parziale).',inputSchema:{type:'object',properties:{nome:{type:'string'}},required:['nome']},execute:({nome})=>{const d=S.docs.find(x=>norm(x.name).includes(norm(nome)));if(!d)throw new Error('documento non trovato');return {name:d.name,summary:d.summary||'',text:(d.text||'').slice(0,30000)}}},
+    {name:'cerca_storia',description:'Cerca nel registro delle consegne per parola chiave; restituisce data, titolo e testo.',inputSchema:{type:'object',properties:{q:{type:'string'}},required:['q']},execute:({q:k})=>D.history.filter(h=>norm(h.title+' '+h.text).includes(norm(k))).slice(0,6).map(h=>({date:h.date,title:h.title,text:h.text.slice(0,900)}))}];
+   const r=await sample(msgs,{tools,cache:false,onText:({text})=>{const w=$('working');if(w&&text){clearInterval(tick);w.textContent=text.replace(/```(proposte|voci)[\s\S]*$/,'').trim()||'Preparo le proposte…';$('clog').scrollTop=$('clog').scrollHeight}}});out=r.text||''}
+  const h=await harvest(out,src),hv=await harvestVoci(h.text,src);S.chat.push({role:'assistant',text:hv.text||'(nessuna risposta)'});
+  for(const d of h.saved)S.chat.push({role:'prop',id:d.id,text:d.title});
+  if(h.lost)S.chat.push({role:'error',text:`${h.lost} proposte non salvate: l'archivio condiviso non è raggiungibile o sei in sola lettura.`})}
+ catch(x){S.chat.push({role:'error',text:'Non riuscito: '+(x.message||x.code||'errore')+(x.code==='rate_limited'?' Riprova tra poco.':'')})}
+ finally{clearInterval(tick);S.busy=false;chatMode();persistChat();renderChat()}});
+$('cin').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();$('cform').requestSubmit()}});
+
+/* ---------- start ---------- */
+show(location.hash.slice(1),true);
+if(ls.get(LK+'chat')==='1'&&innerWidth>900)openChat();
+setTimeout(()=>ls.set(LK+'seen',D.history[0]?D.history[0].date:''),8000);
+initCloud();
+})();
+</script>
+</body>
+</html>

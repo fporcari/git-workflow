@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Collaudo</title>
+<meta name="claude:search" content="Pagina di collaudo: le prove da fare a ogni giro, con la spunta di chi prova, e il modulo per mandare osservazioni e messaggi.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: the rounds on top; below, a narrow briefing beside the feedback desk; one column on phones. */
+:root {
+  --bg: #f4f1e8; --surface: #fbfaf5; --ink: #2a2620; --muted: #6d665a; --line: #ddd5c3;
+  --honey: #9a7428; --honey-soft: #efe4c8; --ok: #3d7a4a; --warn: #a5522a;
+  --f-display: "Marcellus", "Georgia", serif;
+  --f-body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1a16; --surface: #25221c; --ink: #ece6d8; --muted: #a8a08f; --line: #3b362c;
+    --honey: #d4a84a; --honey-soft: #3a3020; --ok: #7fbf8c; --warn: #e08a5f; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: calc(20px + env(safe-area-inset-top, 0px)) calc(40px + env(safe-area-inset-bottom, 0px));
+}
+.wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 28px; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: start; }
+.wrap.solo { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 820px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+header.top { max-width: 1080px; margin: 0 auto 22px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+h1 { font-family: var(--f-display); font-weight: 400; font-size: 1.9rem; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+.date { color: var(--muted); font-size: .9rem; }
+h2 { font-family: var(--f-display); font-weight: 400; font-size: 1.2rem; margin: 0 0 10px; }
+.label { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; color: var(--muted); font-weight: 600; }
+aside { display: grid; gap: 22px; min-width: 0; }
+.addr { font-family: var(--f-mono); font-size: 1.05rem; color: var(--honey); word-break: break-all; }
+table.users { width: 100%; border-collapse: collapse; font-size: .88rem; }
+table.users td { padding: 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.users td:first-child { font-family: var(--f-mono); font-size: .84rem; white-space: nowrap; padding-right: 10px; }
+.note { font-size: .85rem; color: var(--muted); margin: 6px 0 0; }
+main { min-width: 0; display: grid; gap: 26px; }
+form { background: var(--surface); border: 1px solid var(--line); padding: 18px; display: grid; gap: 14px; }
+.modes { display: flex; gap: 0; border: 1px solid var(--line); width: fit-content; }
+.modes button { font: inherit; font-size: .88rem; padding: 6px 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.modes button[aria-pressed="true"] { background: var(--honey); color: var(--surface); }
+.group { display: grid; gap: 14px; }
+.field { display: grid; gap: 4px; }
+.field label { font-weight: 500; font-size: .9rem; }
+.field .hint { font-size: .8rem; color: var(--muted); }
+input[type=text], textarea, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; width: 100%; }
+textarea { min-height: 70px; resize: vertical; }
+input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--honey); outline-offset: 1px; }
+.row2 { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 560px) { .row2 { grid-template-columns: minmax(0, 1fr); } }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.send { font: inherit; font-weight: 600; padding: 9px 20px; background: var(--honey); color: var(--surface); border: 0; border-radius: 4px; cursor: pointer; }
+.send:disabled { opacity: .55; cursor: default; }
+.status { font-size: .88rem; color: var(--muted); }
+.status.ok { color: var(--ok); }
+.status.err { color: var(--warn); }
+.list { display: grid; gap: 0; }
+.item { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+.item .head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.item .when { font-family: var(--f-mono); font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.item .what { font-weight: 500; }
+.item .body { font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chip { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; padding: 1px 7px; border: 1px solid var(--line); color: var(--muted); }
+.chip.done { border-color: var(--ok); color: var(--ok); }
+.reply { font-size: .88rem; border-left: 2px solid var(--ok); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.empty { color: var(--muted); font-size: .9rem; padding: 10px 0; }
+.check { display: flex; align-items: center; gap: 6px; font-size: .86rem; color: var(--muted); cursor: pointer; width: fit-content; padding-top: 2px; }
+.check input { width: 18px; height: 18px; accent-color: var(--ok); margin: 0; }
+.item.verified .check { color: var(--ok); }
+.item.verified .body, .item.verified .reply { color: var(--muted); }
+#ok-box { margin-top: 18px; }
+.today { max-width: 1080px; margin: 0 auto 30px; display: grid; gap: 14px; }
+.today .lead { margin: 0; font-size: .95rem; max-width: 72ch; white-space: pre-wrap; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); counter-reset: s; }
+.steps li { counter-increment: s; background: var(--surface); border: 1px solid var(--line); padding: 12px 14px 12px 44px; position: relative; font-size: .9rem; overflow-wrap: anywhere; }
+.steps li::before { content: counter(s); position: absolute; left: 14px; top: 10px; font-family: var(--f-display); font-size: 1.3rem; color: var(--honey); }
+.steps b { display: block; font-weight: 600; margin-bottom: 2px; }
+.steps .who { font-family: var(--f-mono); font-size: .78rem; color: var(--muted); display: block; margin-bottom: 4px; }
+.steps .stato { font-family: var(--f-body); font-size: .7rem; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; padding: 1px 7px; border: 1px solid var(--line); margin-left: 6px; }
+.steps .stato.pronta { border-color: var(--ok); color: var(--ok); }
+.steps li.attesa { color: var(--muted); }
+.steps li.fatta { border-color: var(--ok); }
+.steps li .check { margin-top: 8px; }
+.steps li.vuoto { padding-left: 14px; color: var(--muted); }
+.steps li.vuoto::before { content: none; }
+.known { border-left: 3px solid var(--warn); background: var(--surface); padding: 10px 14px; font-size: .88rem; }
+.known ul { margin: 4px 0 0; padding-left: 1.1em; display: grid; gap: 2px; }
+details.past summary { cursor: pointer; font-family: var(--f-display); font-size: 1.1rem; }
+details.past[open] summary { margin-bottom: 10px; }
+details.past .lead { margin-bottom: 12px; }
+.agg { font-size: .88rem; color: var(--muted); margin: 0; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="ttl">Collaudo</h1>
+  <span class="date" id="sub"></span>
+</header>
+
+<section class="today" aria-labelledby="rel">
+  <h2 id="rel">Le prove</h2>
+  <p class="lead" id="rel-lead" hidden></p>
+  <p class="note">Quando una voce è segnata <b>Da provare</b>, provala: se va bene spunta «Provata, va bene»; se qualcosa non va scrivilo qui sotto come osservazione, con il titolo della voce.</p>
+  <p class="agg" id="rel-agg"></p>
+  <ol class="steps" id="rel-list"><li class="vuoto">Le prove compaiono qui man mano che le correzioni arrivano sul server.</li></ol>
+  <div class="known" id="rel-noti" hidden><b>Non in questo giro</b><ul id="rel-noti-list"></ul></div>
+  <div id="rel-past" class="today" style="margin:0"></div>
+</section>
+
+<div class="wrap" id="wrap">
+  <aside id="side">
+    <section id="addr-box" hidden>
+      <div class="label">Indirizzo</div>
+      <div class="addr" id="addr"></div>
+      <p class="note" id="addr-note"></p>
+    </section>
+    <section id="users-box" hidden>
+      <h2>Con chi entrare</h2>
+      <table class="users" id="users"></table>
+    </section>
+  </aside>
+
+  <main>
+    <form id="f" novalidate>
+      <div class="modes" role="group" aria-label="Tipo di messaggio">
+        <button type="button" id="m-oss" aria-pressed="true">Osservazione</button>
+        <button type="button" id="m-msg" aria-pressed="false">Messaggio a Claude</button>
+      </div>
+
+      <div id="oss" class="group">
+        <div class="row2">
+          <div class="field">
+            <label for="pagina">Pagina</label>
+            <input type="text" id="pagina" placeholder="dove eri quando è successo" maxlength="120">
+          </div>
+          <div class="field" id="utente-box">
+            <label for="utente">Entrata come</label>
+            <select id="utente"><option value="">—</option></select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="fatto">Cosa ho fatto</label>
+          <textarea id="fatto" maxlength="900"></textarea>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="atteso">Cosa mi aspettavo</label>
+            <textarea id="atteso" maxlength="700"></textarea>
+          </div>
+          <div class="field">
+            <label for="successo">Cosa è successo</label>
+            <textarea id="successo" maxlength="700"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div id="msg" class="field" hidden>
+        <label for="testo">Messaggio</label>
+        <span class="hint">Una domanda, una richiesta, qualcosa da fare subito.</span>
+        <textarea id="testo" maxlength="2500" style="min-height:120px"></textarea>
+      </div>
+
+      <div class="actions">
+        <button class="send" id="send" type="submit">Invia</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+      <p class="note" id="route">Collegamento in corso…</p>
+    </form>
+
+    <section>
+      <h2>Quello che hai mandato</h2>
+      <p class="note">Quando hai riprovato una correzione e va bene, spunta «Provata, va bene»: l'osservazione passa in fondo, fra le confermate.</p>
+      <div class="list" id="list"><div class="empty" id="empty">Ancora niente. Le tue osservazioni compaiono qui, con il numero che hanno nel registro del collaudo.</div></div>
+      <details class="past" id="ok-box" hidden>
+        <summary id="ok-sum">Confermate</summary>
+        <div class="list" id="ok-list"></div>
+      </details>
+    </section>
+  </main>
+</div>
+
+<script>
+(async function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var mode = 'oss', db = null, comments = null, canClaude = 'off', giri = [], prove = [], P = {};
+
+  try { var r = await fetch('page.json'); if (r.ok) P = await r.json(); } catch (e) {}
+  $('ttl').textContent = P.title || 'Collaudo';
+  $('sub').textContent = [P.tester, P.subtitle].filter(Boolean).join(' · ');
+  if (P.site) { $('addr-box').hidden = false; $('addr').textContent = P.site; $('addr-note').textContent = P.access_note || ''; }
+  var users = Array.isArray(P.users) ? P.users : [];
+  if (users.length) {
+    $('users-box').hidden = false;
+    users.forEach(function (u) {
+      var tr = el('tr'); tr.append(el('td', '', u.name), el('td', '', u.role || '')); $('users').append(tr);
+      $('utente').append(el('option', '', u.name));
+    });
+    $('utente').append(el('option', '', 'altro'));
+  } else $('utente-box').hidden = true;
+  if (!P.site && !users.length) { $('side').hidden = true; $('wrap').classList.add('solo'); }
+  var WHO = 'Collaudo' + (P.tester ? ' ' + P.tester : '');
+
+  function setMode(m) {
+    mode = m;
+    $('m-oss').setAttribute('aria-pressed', m === 'oss');
+    $('m-msg').setAttribute('aria-pressed', m === 'msg');
+    $('oss').hidden = m !== 'oss';
+    $('msg').hidden = m !== 'msg';
+  }
+  $('m-oss').addEventListener('click', function () { setMode('oss'); });
+  $('m-msg').addEventListener('click', function () { setMode('msg'); });
+
+  function status(text, cls) { var s = $('status'); s.textContent = text; s.className = 'status' + (cls ? ' ' + cls : ''); }
+  function routeNote() {
+    var n = $('route');
+    if (comments && canClaude === 'available') n.textContent = 'Arriva subito a Claude, nella chat di collaudo, e resta salvato qui.';
+    else if (db) n.textContent = 'Resta salvato qui; Claude lo legge dalla chat di collaudo. Se ti serve una risposta subito, usa Messaggio a Claude.';
+    else n.textContent = 'Il salvataggio non è disponibile in questa vista: ricarica la pagina.';
+  }
+  function fmtWhen(iso) { try { return new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function fmtDay(iso) { try { return new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } }
+
+  function tick(collection, id, field, on, label) {
+    var lab = el('label', 'check'), box = el('input'); box.type = 'checkbox'; box.checked = !!on;
+    box.addEventListener('change', async function () {
+      box.disabled = true;
+      var patch = {}; patch[field] = box.checked ? new Date().toISOString() : '';
+      try { await db.collection(collection).doc(id).update(patch); }
+      catch (e) { box.checked = !box.checked; status('La spunta non si è salvata: riprova tra poco.', 'err'); }
+      box.disabled = false;
+    });
+    lab.append(box, document.createTextNode(on ? ' ' + label + ' · ' + fmtDay(on) : ' ' + label));
+    return lab;
+  }
+
+  function prova(d) {
+    var v = d.data() || {}, pronta = v.stato === 'da provare';
+    var li = el('li', (pronta ? '' : 'attesa') + (v.ok ? ' fatta' : ''));
+    var b = el('b', '', v.titolo || '');
+    b.append(el('span', 'stato' + (pronta ? ' pronta' : ''), pronta ? 'Da provare' : (v.stato === 'in rilascio' ? 'In rilascio' : 'In arrivo')));
+    li.append(b, el('span', 'who', [v.chi, v.n].filter(Boolean).join(' · ')), document.createTextNode(v.testo || ''));
+    if (pronta && db) li.append(tick('prove', d.id, 'ok', v.ok, 'Provata, va bene'));
+    return li;
+  }
+  function steps(rows, emptyText) {
+    var ol = el('ol', 'steps');
+    if (!rows.length && emptyText) ol.append(el('li', 'vuoto', emptyText));
+    rows.forEach(function (d) { ol.append(prova(d)); });
+    return ol;
+  }
+  function renderRel() {
+    var cur = giri.length ? giri[giri.length - 1] : null, known = {};
+    giri.forEach(function (g) { known[g.giro] = true; });
+    var of = function (g) { return prove.filter(function (d) { return (d.data() || {}).giro === g; }); };
+    $('rel').textContent = cur ? (cur.titolo || 'Giro del ' + cur.giro) : 'Le prove';
+    $('rel-lead').hidden = !(cur && cur.testo); $('rel-lead').textContent = cur ? cur.testo || '' : '';
+    var noti = cur && Array.isArray(cur.noti) ? cur.noti : [];
+    $('rel-noti').hidden = !noti.length; $('rel-noti-list').textContent = '';
+    noti.forEach(function (t) { $('rel-noti-list').append(el('li', '', t)); });
+    $('rel-list').replaceWith(Object.assign(steps(cur ? of(cur.giro) : prove, 'Le prove compaiono qui man mano che le correzioni arrivano sul server.'), { id: 'rel-list' }));
+    var past = $('rel-past'); past.textContent = '';
+    var box = function (title, text, rows) {
+      var dt = el('details', 'past'); dt.append(el('summary', '', title));
+      if (text) dt.append(el('p', 'lead', text));
+      dt.append(steps(rows)); past.append(dt);
+    };
+    giri.slice(0, -1).reverse().forEach(function (g) { box(g.titolo || 'Giro del ' + g.giro, g.testo, of(g.giro)); });
+    var orphans = cur ? prove.filter(function (d) { return !known[(d.data() || {}).giro]; }) : [];
+    if (orphans.length) box('Giri precedenti', '', orphans);
+  }
+
+  function render(docs) {
+    var list = $('list'), okList = $('ok-list'), nOk = 0;
+    list.querySelectorAll('.item').forEach(function (n) { n.remove(); });
+    okList.textContent = '';
+    docs.forEach(function (d) {
+      var v = d.data() || {}, ok = !!v.verificata;
+      if (ok) nOk++;
+      var it = el('div', 'item' + (ok ? ' verified' : '')), head = el('div', 'head');
+      head.append(el('span', 'when', fmtWhen(v.creato)), el('span', 'what', v.tipo === 'messaggio' ? 'Messaggio' : (v.pagina || 'Osservazione')),
+        el('span', 'chip' + (v.numero ? ' done' : ''), v.numero ? 'n. ' + v.numero : 'ricevuta'));
+      it.append(head, el('div', 'body', v.tipo === 'messaggio' ? (v.testo || '') : [v.fatto && ('Ho fatto: ' + v.fatto), v.successo && ('È successo: ' + v.successo)].filter(Boolean).join('\n')));
+      if (v.risposta) it.append(el('div', 'reply', v.risposta));
+      if (v.tipo !== 'messaggio' && db) it.append(tick('osservazioni', d.id, 'verificata', v.verificata, 'Provata, va bene'));
+      (ok ? okList : list).append(it);
+    });
+    $('empty').hidden = docs.length - nOk > 0;
+    $('ok-box').hidden = nOk === 0;
+    $('ok-sum').textContent = 'Confermate (' + nOk + ')';
+  }
+
+  function collect() {
+    if (mode === 'msg') { var t = $('testo').value.trim(); return t ? { tipo: 'messaggio', testo: t } : null; }
+    var o = { tipo: 'osservazione', pagina: $('pagina').value.trim(), utente: $('utente').value,
+      fatto: $('fatto').value.trim(), atteso: $('atteso').value.trim(), successo: $('successo').value.trim() };
+    return (o.fatto || o.successo) ? o : null;
+  }
+  function asText(o, id) {
+    if (o.tipo === 'messaggio') return WHO + ', messaggio:\n' + o.testo + '\n(rif. ' + id + ')';
+    return [WHO + ', osservazione', 'Pagina: ' + (o.pagina || '—') + (o.utente ? ' (entrata come ' + o.utente + ')' : ''),
+      'Ho fatto: ' + (o.fatto || '—'), 'Mi aspettavo: ' + (o.atteso || '—'), 'È successo: ' + (o.successo || '—'), '(rif. ' + id + ')'].join('\n');
+  }
+  function clear() { ['pagina', 'fatto', 'atteso', 'successo', 'testo'].forEach(function (k) { $(k).value = ''; }); }
+
+  $('f').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var o = collect();
+    if (!o) { status(mode === 'msg' ? 'Scrivi il messaggio prima di inviare.' : 'Scrivi almeno cosa hai fatto o cosa è successo.', 'err'); return; }
+    var btn = $('send'); btn.disabled = true; status('Invio…');
+    o.creato = new Date().toISOString();
+    var id = 'c' + Date.now().toString(36), saved = false, sent = false;
+    if (db) { try { await db.collection('osservazioni').doc(id).set(o); saved = true; } catch (e) { saved = false; } }
+    if (comments) {
+      try { canClaude = await comments.canSendToClaude(); } catch (e) { canClaude = 'off'; }
+      if (canClaude === 'available') {
+        try { await comments.sendToClaude({ anchor: await comments.anchorFor($('f')), text: asText(o, id).slice(0, 3900) }); sent = true; } catch (e) { sent = false; }
+      }
+      routeNote();
+    }
+    btn.disabled = false;
+    if (sent) { status('Inviata a Claude.', 'ok'); clear(); }
+    else if (saved) { status('Salvata. Claude la legge dalla chat di collaudo.', 'ok'); clear(); }
+    else status('Non è partita: il testo è ancora qui. Riprova tra poco.', 'err');
+  });
+
+  if (!window.claude || !window.claude.use) { routeNote(); return; }
+
+  claude.use('db').then(function (d) {
+    db = d; routeNote();
+    if (!db) return;
+    var t1 = setTimeout(function () { $('rel-agg').textContent = 'Lo stato delle prove non si riesce ancora a caricare.'; }, 10000);
+    db.collection('giri').orderBy('ordine').onSnapshot(function (snap) {
+      giri = snap.docs.map(function (x) { return x.data() || {}; }).filter(function (g) { return g.giro; }); renderRel();
+    }, function () {});
+    db.collection('prove').orderBy('ordine').onSnapshot(function (snap) {
+      if (!snap.metadata.fromCache) clearTimeout(t1);
+      prove = snap.docs; renderRel();
+    }, function () { clearTimeout(t1); $('rel-agg').textContent = 'Lo stato delle prove non è disponibile in questa vista.'; });
+    db.collection('release').doc('stato').onSnapshot(function (doc) {
+      var v = doc.exists ? doc.data() : null;
+      if (v && v.nota) $('rel-agg').textContent = v.nota;
+    }, function () {});
+    var t2 = setTimeout(function () { $('empty').textContent = 'L’elenco non si riesce ancora a caricare.'; }, 10000);
+    db.collection('osservazioni').orderBy('creato', 'desc').onSnapshot(function (snap) {
+      if (!snap.metadata.fromCache) clearTimeout(t2);
+      render(snap.docs);
+    }, function () { clearTimeout(t2); $('empty').textContent = 'L’elenco non è disponibile in questa vista.'; });
+  });
+
+  claude.use('comments').then(async function (c) {
+    comments = c;
+    if (c) { try { canClaude = await c.canSendToClaude(); } catch (e) { canClaude = 'off'; } }
+    routeNote();
+  });
+})();
+</script>
+</body>
+</html>
