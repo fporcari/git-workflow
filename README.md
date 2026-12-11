@@ -184,13 +184,18 @@ succeeded.
 | **`issue-analyze`** | One issue, in a virgin context: verify the root cause in the actual code (DEFECT), walk the reuse ladder (REQUEST), find the proving line (QUESTION/DOCS). Returns a typed verdict with the minimal change and a verification plan. Read-only — never branches, never comments. |
 | **`issue-work`** | The mandate of a session spawned for a single issue: analyze it fresh, then either fix it in a worktree and open the PR when it is one coherent change, or lay out the phases it really needs. |
 
-### Ship a tester's cluster
+### Ship a release
 
-**Explicit-invocation only**: it pushes and deploys.
+**Explicit-invocation only**: they push, merge and deploy. The cycle they
+close: `git-cleanup`, the Regia of `project-desk` where the next release's
+issues are chosen into a milestone, `release-cluster` on the milestone,
+`release`, the testers' page, the bugs that come back from it worked from
+the desk, and again from the choice.
 
 | skill | what it does |
 |---|---|
-| **`release-cluster`** | A tester's batch after a demo — `127,129 pr=136` — shipped to the trial instance within a day, in one or two release groups. The items are analysed in parallel into a table ordered on code files only; the shipping path (deploy trigger, branch protection, database upgrades, seeds, help docs, tester page) is asked up front and may be kept in the repository's CLAUDE.md under `## Shipping`; one session per item is cut from a local release branch and never pushes; the coordinator checks, merges and lints each lane, ships, follows the deploy, refreshes a dedicated database, dry-runs the docs sync, and finds a code marker on the live site before the tester page says *Da provare*. A page keeper, a session of its own, watches the tester's page, answers the tester, turns observations into notes or issues, and writes item status only on the coordinator's word. |
+| **`release-cluster`** | The next release's milestone, or a tester's batch after a demo (`127,129 pr=136`, which enter the milestone), shipped to the trial instance within a day, in one or two release groups. The items are analysed in parallel into a table ordered on code files only; the shipping path (deploy trigger, branch protection, database upgrades, seeds, help docs, tester page) is asked up front and may be kept in the repository's CLAUDE.md under `## Shipping`; one session per item works from the default branch and never pushes; the coordinator checks each lane, then pushes it and opens its PR in the milestone, so an open PR there is a checked one; `release` lands them, and the coordinator follows the deploy, refreshes a dedicated database, dry-runs the docs sync, and finds a code marker on the live site before the tester page says *Da provare*. A page keeper, a session of its own, watches the tester's page, answers the tester, turns observations into notes or issues, and writes item status only on the coordinator's word. |
+| **`release`** | Lands a release on the default branch. What goes in is the user's word: the open PRs of the release's milestone, plus any PR labelled `release`. They are merged into a fresh `release_<ddmmyyHHMM>` branch (generated files rebuilt, prose conflicts shown before they are resolved), the tests run, one PR goes to the default branch and lands with a merge commit on a go-ahead. The milestone is then closed under the release's name, with what did not ship carried to a new one of the old title, and the testing round is opened on the testers' page: one entry per issue shipped, *In rilascio* until the site check. |
 
 ### Prepare overnight — read-only
 
@@ -378,11 +383,13 @@ instead of `gh`, so a skill written once runs on GitHub and Forgejo:
 gw whoami · repo info · repo default-branch · collaborators
 gw pr list [--state] [--mine] · pr view <n> · pr reviews <n> · pr diff <n> [--name-only]
 gw issue list · issue view <n> · label list
+gw milestone list [--state] · milestone view TITLE · milestone ensure TITLE [--description D]
+gw milestone close TITLE [--rename NEW [--carry]]
 gw cleanup [--issues | --pulls] [N]...             # git-cleanup's facts: resolved, empty, superseded, label hints
 gw issue create --title T --body-file F [--label L] [--assignee @me]
 gw pr create --title T --body-file F --head BRANCH [--base B] [--draft] [--label L] [--assignee @me] [--reviewer L]
 gw pr edit <n> --add-reviewer L · pr comment <n> --body-file F · issue edit · issue comment
-gw issue edit|pr edit <n> [--add-label L] [--remove-label L]
+gw issue edit|pr edit <n> [--add-label L] [--remove-label L] [--milestone TITLE]
 gw pr merge <n> [--squash] [--delete-branch] · pr verified <n> --sha SHA
 gw pr review <n> --approve|--request-changes --commit SHA [--body-file F]
 gw issue close <n> --body-file F · pr close <n> --body-file F [--theirs]
@@ -399,8 +406,10 @@ string, `-F` a JSON value — a form field typed as a bool refuses the string.
 `pr review` reviews the head you read or nothing (a moved head, your own PR,
 an empty motivation are refused), and `pr review` and `issue close` refuse a
 text that credits a tool. `pr close` closes unmerged with the comment that
-says why, and refuses somebody else's PR without `--theirs`. There is no
-verb that rewrites a PR body.
+says why, and refuses somebody else's PR without `--theirs`. A milestone is
+named by its title; `milestone close` refuses while it holds open items,
+unless `--rename NEW --carry` moves them to a new milestone with the old
+title. There is no verb that rewrites a PR body.
 
 ## Tests
 
@@ -418,6 +427,29 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## The milestone is the release — 0.76.0
+
+The next release is now the forge's open milestone, from the choice to the
+testers. `release-cluster` with no numbers works the milestone's issues, and
+its coordinator no longer merges lanes into a local release branch: it
+checks each lane, pushes it and opens its PR in the milestone. `release`
+lands the milestone's open PRs together with any PR labelled `release`
+(still the way in for a PR outside the milestone, and the only rule where no
+milestone is open), says which issues of the milestone no PR covers, and
+after the merge closes the milestone under the release's name, carrying
+what did not ship into a new one with the old title. Then it opens the
+testing round on the testers' page of `project-desk`: one entry per issue
+shipped, *In rilascio* until the site check. `gw` learns the milestones on
+both services (`milestone list`, `view`, `ensure`, `close`, and `--milestone`
+on `issue edit`, `pr edit` and `pr create`). The Regia counts a PR of the
+milestone as on the train and hands over `release-cluster` for the chosen
+issues; the page itself still runs `tea`, never `gw`, so a reader needs no
+plugin.
+
+Not covered: a repository whose work lands on a branch other than the
+default one (`develop`, released by a PR to `master`). `release` still takes
+only PRs based on the default branch.
 
 ## A queue that says the truth — 0.75.0
 

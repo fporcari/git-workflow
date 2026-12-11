@@ -444,13 +444,13 @@ DET.issue=key=>{const box=$('idet'),i=allItems().find(x=>x.kind+x.n===key);if(!i
  <div class="rich">${rich(i.body||'Nessuna descrizione.')}</div>`};
 
 /* ---------- release view ---------- */
-const DEFB=M.default_branch||'main',NEXT='Next release',WORK_CMD=(M.commands||{}).work||'/git-workflow:issue-loop',CUT_CMD=(M.commands||{}).release||'/git-workflow:release';
+const DEFB=M.default_branch||'main',NEXT='Next release',WORK_CMD=(M.commands||{}).work||'/git-workflow:release-cluster',CUT_CMD=(M.commands||{}).release||'/git-workflow:release';
 const MARK={dentro:['ok','Dentro'],forse:['wait','Forse'],fuori:['idle','Fuori']};
 const markOf=n=>{const o=S.selx[n];return o&&MARK[o.mark]?o.mark:''};
 const chosen=()=>openIssues().filter(i=>markOf(i.n)==='dentro').sort((a,b)=>(S.selx[a.n].ord||0)-(S.selx[b.n].ord||0)||a.n-b.n);
 const nextMs=()=>{const live=S.rel&&S.rel.at>M.at&&Array.isArray(S.rel.ms)?S.rel.ms:D.milestones.filter(m=>m.state==='open');return live[0]||null};
 const WB=(M.release||{}).work_base||DEFB;
-const inTrain=p=>{const why=[];if(LB.release&&!has(p,LB.release))why.push('senza label '+LB.release);if(p.draft)why.push('draft');if(p.base!==WB)why.push('base '+p.base);return why};
+const inTrain=p=>{const why=[],ms=nextMs(),ok=!!(ms&&p.milestone===ms.title)||!!(LB.release&&has(p,LB.release))||(!ms&&!LB.release);if(!ok)why.push(ms?'fuori dalla milestone'+(LB.release?', senza label '+LB.release:''):'senza label '+LB.release);if(p.draft)why.push('draft');if(p.base!==WB)why.push('base '+p.base);return why};
 const prefs=p=>p.refs||p.closes||[];
 const prsFor=n=>D.prs.filter(p=>prefs(p).includes(n));
 const progress=i=>{const ps=prsFor(i.n);if(!ps.length)return ['idle','Senza PR'];const inn=ps.filter(p=>!inTrain(p).length);return inn.length?['ok','Nel treno, PR #'+inn[0].n]:['run','PR #'+ps[0].n+' aperta']};

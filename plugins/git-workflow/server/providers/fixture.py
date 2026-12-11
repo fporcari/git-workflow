@@ -12,7 +12,7 @@ import os
 import time
 from pathlib import Path
 
-from .base import Provider, closes_from_body, measure_code
+from .base import Provider, closes_from_body, measure_code, milestone_order
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
@@ -229,6 +229,38 @@ class FixtureProvider(Provider):
     def labels(self, repo):
         return [label if isinstance(label, dict) else {"name": label, "description": ""}
                 for label in self.data.get("labels") or []]
+
+    def milestones(self, repo, state="open"):
+        return milestone_order(dict(m) for m in self.data.get("milestones") or []
+                               if state == "all" or m["state"] == state)
+
+    def milestone_items(self, repo, milestone):
+        def items(key):
+            return [{"n": row["n"], "title": row["title"]} for row in self.data.get(key) or []
+                    if row.get("milestone") == milestone["title"]
+                    and (row.get("state") or "open").lower() == "open"]
+        return {"issues": items("issues"), "pulls": items("rows")}
+
+    def milestone_create(self, repo, title, description):
+        made = {"id": self._next_milestone(), "title": title, "description": description,
+                "state": "open", "open": 0, "closed": 0, "due": None}
+        self.data.setdefault("milestones", []).append(made)
+        return dict(made)
+
+    def _next_milestone(self):
+        return max([m["id"] for m in self.data.get("milestones") or []] + [0]) + 1
+
+    def milestone_update(self, repo, milestone_id, title=None, state=None):
+        row = next(m for m in self.data["milestones"] if m["id"] == milestone_id)
+        for item in (self.data.get("rows") or []) + (self.data.get("issues") or []):
+            if title and item.get("milestone") == row["title"]:
+                item["milestone"] = title
+        row.update({key: value for key, value in (("title", title), ("state", state)) if value})
+        return dict(row)
+
+    def set_milestone(self, repo, n, milestone_id):
+        titles = {m["id"]: m["title"] for m in self.data.get("milestones") or []}
+        self._item(n)["milestone"] = titles[milestone_id] if milestone_id else None
 
     def add_reviewers(self, repo, n, who):
         item = self._item(n)

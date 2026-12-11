@@ -259,21 +259,21 @@ sub-chat*) — a start the app refuses there comes as a card, as above.
 
 ## Lane sessions
 
-`release-cluster` runs one session per item, cut from a local release
-branch. The invocation is the user's request for the lanes the plan approved.
+`release-cluster` runs one session per item, cut from the default branch or
+from the lane it follows. The invocation is the user's request for the lanes
+the plan approved.
 
 - Claude Code (desktop app): `mcp__ccd_session__start_session`, loaded with
   ToolSearch first, `initiation: "user_asked"`, `context: "fresh"`,
-  `use_worktree: true`, `source_branch` set to the release branch. Two host
+  `use_worktree: true`, `source_branch` set to the lane's base. Two host
   limits shape the chain:
   - a start is refused on a turn an automated event began, which is every
     turn a lane's report wakes the coordinator on: there the next lane is
     proposed with `initiation: "own_initiative"` and the user starts it from
     its card, or says the word in chat;
   - a card drops `source_branch`, so every brief carries its own base: the
-    lane checks that its predecessor is in the release branch, then
-    `git switch -c lane/<n>-<slug> <release-branch>` from wherever the host
-    put it.
+    lane checks that its predecessor's tip is in its base, then
+    `git switch -c lane/<n>-<slug> <base>` from wherever the host put it.
 
   Lanes with no predecessor all start on the user's turn, so the chain only
   ever waits on a card where an order really exists.
