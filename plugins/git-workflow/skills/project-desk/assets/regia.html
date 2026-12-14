@@ -92,6 +92,7 @@ main{flex:1 1 auto;min-height:0;container-type:inline-size;overflow:hidden}
 .grid{width:100%;border-collapse:collapse;font-size:13.5px}
 .grid th{position:sticky;top:0;z-index:1;background:var(--panel);text-align:left;font-size:12px;font-weight:600;color:var(--mute);padding:6px 9px;border-bottom:1px solid var(--line)}
 .grid td{padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.grid td.ck{width:1%;padding-right:0}.grid td.ck input{margin:1px 0 0;cursor:pointer}
 .grid .n{font-family:var(--mono);font-size:12.5px;white-space:nowrap;color:var(--mute);font-variant-numeric:tabular-nums}
 .grid .t{font-weight:500;min-width:200px}
 #igrid .t{width:52%}
@@ -261,6 +262,7 @@ main{flex:1 1 auto;min-height:0;container-type:inline-size;overflow:hidden}
 
   <section data-view="issue">
     <div class="vhead"><h2>Issue e PR</h2><div class="sub" role="tablist" id="isub"></div><input class="filt" id="ifilt" type="search" placeholder="Filtra per numero o parola" aria-label="Filtra le issue"><span class="m" id="isum"></span></div>
+    <div class="relbar" id="ibar" hidden></div>
     <div class="split"><div class="list"><table class="grid" id="igrid"></table></div><div class="detail" id="idet"></div></div>
   </section>
 
@@ -319,6 +321,7 @@ const LB=Object.assign({workflow:'workflow',blocked:'blocked',question:'question
 const CL=M.client||'cliente',CLU=CL[0].toUpperCase()+CL.slice(1),ROAD=M.roadmap||'README.md',LK='regia.'+M.repo+'.',BROOT=(M.bucket||'').replace(/^(s3:\/\/[^/]+\/).*$/,'$1');
 const S={view:'oggi',sel:{},docs:[],drafts:[],dec:{},wf:{},selx:{},giro:[],rel:null,live:null,names:{},canWrite:true,chat:[],sid:null,busy:false,attach:null,
  f:{dec:'aperte',issue:'tutte',storia:'registro',prop:'bozze',q:'',rel:'cernita',rq:'',col:'giro'},env:{state:'wait',tools:{},repo:ls.get(LK+'repo')||'',tea:false,aws:false,perm:''}};
+try{S.pick=JSON.parse(ls.get(LK+'pick')||'[]').map(Number).filter(Boolean)}catch(e){S.pick=[]}
 let db=null,user=null,uid=null,desktop=null,sample=null;
 
 const openIssues=()=>(S.live&&S.live.at>M.at&&Array.isArray(S.live.v)?S.live.v:D.issues);
@@ -437,7 +440,12 @@ function renderIssues(){const A=allItems(),q=S.f.q.trim().toLowerCase();
  const g=IGRP.find(x=>x[0]===S.f.issue)||IGRP[0];
  const rows=A.filter(g[2]).filter(i=>!q||('#'+i.n+' '+i.title+' '+i.labels.join(' ')).toLowerCase().includes(q)).sort((a,b)=>b.updated.localeCompare(a.updated)||b.n-a.n);
  $('isum').textContent=rows.length+' righe'+(S.live&&S.live.at>M.at?` · issue rilette da Forgejo il ${fmtD(S.live.at)}`:'');
- fill('issue',$('igrid'),['#','Titolo','Etichette','A chi','Onda','Agg.'],rows.map(i=>`<tr class="row" data-k="${i.kind}${i.n}" tabindex="0"><td class="n">${i.kind==='pr'?'PR ':''}#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels)}</td><td class="nw">${esc(i.assignees.join(', ')||'—')}</td><td class="nw m">${esc(i.wave||'')}</td><td class="n">${esc(fmtD(i.updated))}</td></tr>`).join(''),'Nessuna issue con questo filtro.')}
+ renderIssueBar();
+ fill('issue',$('igrid'),[...(PICK?['Scegli']:[]),'#','Titolo','Etichette','A chi','Onda','Agg.'],rows.map(i=>`<tr class="row" data-k="${i.kind}${i.n}" tabindex="0">${PICK?`<td class="ck">${i.kind==='issue'?`<input type="checkbox" data-pick="${i.n}" ${S.pick.includes(i.n)?'checked':''} aria-label="Scegli #${i.n} per il lavoro">`:''}</td>`:''}<td class="n">${i.kind==='pr'?'PR ':''}#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels)}</td><td class="nw">${esc(i.assignees.join(', ')||'—')}</td><td class="nw m">${esc(i.wave||'')}</td><td class="n">${esc(fmtD(i.updated))}</td></tr>`).join(''),'Nessuna issue con questo filtro.')}
+function renderIssueBar(){const bar=$('ibar');bar.hidden=!PICK;if(!PICK)return;const I=openIssues(),pk=S.pick.map(n=>I.find(i=>i.n===n)).filter(Boolean);
+ bar.innerHTML=`<button type="button" class="btn pri" data-copy="${esc(loopCmd(pk))}" ${pk.length?'':'disabled'}>Copia il comando di lavoro</button>
+ <button type="button" class="btn" data-pickclear ${pk.length?'':'disabled'}>Azzera</button>
+ <span class="gapline">${pk.length?(pk.length===1?'1 issue scelta':pk.length+' issue scelte')+': '+pk.map(i=>`<a href="${esc(i.url)}">#${i.n}</a>`).join(' ')+'. Il comando va incollato in una sessione di Claude Code; la scelta resta in questo browser.':'Spunta le issue da lavorare: il comando le prende nell\'ordine in cui le scegli.'}</span>`}
 DET.issue=key=>{const box=$('idet'),i=allItems().find(x=>x.kind+x.n===key);if(!i){box.innerHTML='<p class="empty">Nessuna riga selezionata.</p>';return}
  box.innerHTML=`<h3>${i.kind==='pr'?'PR ':''}#${i.n} ${esc(i.title)}</h3><p class="m"><a href="${esc(i.url)}">Apri su Forgejo</a> · ${esc(i.author)} · aperta il ${fmtD(i.created)} · aggiornata il ${fmtD(i.updated)} · ${i.assignees.length?'assegnata a '+esc(i.assignees.join(', ')):'senza assegnatario'}${i.wave?' · onda '+esc(i.wave):''}${i.milestone?' · release '+esc(i.milestone):''}${i.kind==='pr'?` · <code>${esc(i.head)}</code> → <code>${esc(i.base)}</code>`:''}</p>
  <p>${labs(i.labels)}</p><div class="acts"><button type="button" class="btn" data-attach="issue:${i.kind}${i.n}">Usa in chat</button></div>
@@ -449,11 +457,13 @@ const MARK={dentro:['ok','Dentro'],forse:['wait','Forse'],fuori:['idle','Fuori']
 const markOf=n=>{const o=S.selx[n];return o&&MARK[o.mark]?o.mark:''};
 const chosen=()=>openIssues().filter(i=>markOf(i.n)==='dentro').sort((a,b)=>(S.selx[a.n].ord||0)-(S.selx[b.n].ord||0)||a.n-b.n);
 const nextMs=()=>{const live=S.rel&&S.rel.at>M.at&&Array.isArray(S.rel.ms)?S.rel.ms:D.milestones.filter(m=>m.state==='open');return live[0]||null};
-const WB=(M.release||{}).work_base||DEFB;
+const WB=(M.release||{}).work_base||DEFB,PICK=(M.release||{}).pick==='with_pr';
 const inTrain=p=>{const why=[],ms=nextMs(),ok=!!(ms&&p.milestone===ms.title)||!!(LB.release&&has(p,LB.release))||(!ms&&!LB.release);if(!ok)why.push(ms?'fuori dalla milestone'+(LB.release?', senza label '+LB.release:''):'senza label '+LB.release);if(p.draft)why.push('draft');if(p.base!==WB)why.push('base '+p.base);return why};
 const prefs=p=>p.refs||p.closes||[];
 const prsFor=n=>D.prs.filter(p=>prefs(p).includes(n));
-const progress=i=>{const ps=prsFor(i.n);if(!ps.length)return ['idle','Senza PR'];const inn=ps.filter(p=>!inTrain(p).length);return inn.length?['ok','Nel treno, PR #'+inn[0].n]:['run','PR #'+ps[0].n+' aperta']};
+const mergedFor=n=>D.merged.filter(m=>(m.closes||[]).includes(n));
+const hasPr=i=>!!(prsFor(i.n).length||mergedFor(i.n).length||(LB.staged&&has(i,LB.staged)));
+const progress=i=>{const ps=prsFor(i.n);if(!ps.length){const mg=PICK?mergedFor(i.n):[];return PICK&&hasPr(i)?['wait',(mg.length?'PR #'+mg[0].n+' unita':'In prova')+', nessuna aperta su '+WB]:['idle','Senza PR']}const inn=ps.filter(p=>!inTrain(p).length);return inn.length?['ok','Nel treno, PR #'+inn[0].n]:['run','PR #'+ps[0].n+' aperta']};
 const doneSel=()=>{const I=openIssues();return Object.keys(S.selx).map(Number).filter(n=>S.selx[n].mark==='dentro'&&!I.some(i=>i.n===n)&&D.closed.some(c=>c.n===n))};
 const loopCmd=ch=>WORK_CMD+' '+ch.map(i=>i.n).join(' ');
 const GST={bozza:['wait','Bozza'],pronta:['ok','Pronta'],pubblicata:['run','Sul collaudo'],scartata:['idle','Scartata']};
@@ -469,13 +479,14 @@ function renderRelBar(){const sub=S.f.rel,ch=chosen(),ms=nextMs(),title=ms?ms.ti
   <span class="gapline">${tr.length} PR nel treno su ${D.prs.length} aperte, alla fotografia del ${fmtD(M.at)}. La release la taglia la tua sessione di Claude Code: qui non si fa merge né push.${orph.length?' Nel treno senza una issue scelta: '+orph.map(p=>`<a href="${esc(p.url)}">PR #${p.n}</a>`).join(', ')+'.':''}</span>`;return}
  const add=ch.filter(i=>i.milestone!==title),rem=ms?I.filter(i=>i.milestone===title&&markOf(i.n)!=='dentro'):[],noPr=ch.filter(i=>!prsFor(i.n).length),done=doneSel();
  $('rbar').innerHTML=`<button type="button" class="btn pri" data-rel="sync" ${can&&(add.length||rem.length)?'':'disabled'}>Allinea la milestone su Forgejo</button>
- <button type="button" class="btn" data-copy="${esc(loopCmd(ch))}" ${ch.length?'':'disabled'}>Copia il comando per lavorarle</button>
+ ${PICK?'':`<button type="button" class="btn" data-copy="${esc(loopCmd(ch))}" ${ch.length?'':'disabled'}>Copia il comando per lavorarle</button>`}
  ${done.length&&S.canWrite?`<button type="button" class="btn" data-rel="clean">Togli le ${done.length} già chiuse</button>`:''}
  <span class="msg" id="relmsg">${can?'':'La milestone si allinea dall\'app, con tea configurato: vedi Configura.'}</span>
- <span class="gapline">${ms?`Milestone «${esc(ms.title)}» su Forgejo`:'Su Forgejo non c\'è ancora una milestone aperta: la crea il primo allineamento, con il nome «'+NEXT+'»'}. Da allineare: ${add.length} da mettere, ${rem.length} da togliere.${noPr.length?' Scelte ancora senza PR: '+noPr.map(i=>`<a href="${esc(i.url)}">#${i.n}</a>`).join(' ')+'.':''}</span>`}
+ <span class="gapline">${ms?`Milestone «${esc(ms.title)}» su Forgejo`:'Su Forgejo non c\'è ancora una milestone aperta: la crea il primo allineamento, con il nome «'+NEXT+'»'}. Da allineare: ${add.length} da mettere, ${rem.length} da togliere.${noPr.length?(PICK?' Scelte senza una PR aperta su '+esc(WB)+': ':' Scelte ancora senza PR: ')+noPr.map(i=>`<a href="${esc(i.url)}">#${i.n}</a>`).join(' ')+'.':''}</span>`}
 function renderRelease(){const I=openIssues(),ch=chosen(),ms=nextMs(),q=S.f.rq.trim().toLowerCase(),sub=S.f.rel;
- $('rsum').textContent=`${ch.length} issue scelte per la prossima release`+(ch.length?`, ${ch.filter(i=>progress(i)[0]==='ok').length} già nel treno, ${ch.filter(i=>progress(i)[0]==='idle').length} ancora senza PR.`:'. Scegli da dove partire: chi lavora parte dalle issue segnate Dentro, nell\'ordine che dai.');
- subs($('rsub'),[['cernita','Cernita',I.length],['scelte','Scelte',ch.length],['treno','Treno',D.prs.length],LB.staged&&['prova','In prova',I.filter(i=>has(i,LB.staged)).length],['giro','Bozza del giro',voci().filter(v=>v.stato!=='scartata').length]].filter(Boolean),sub);
+ $('rsum').textContent=`${ch.length} issue scelte per la prossima release`+(ch.length?`, ${ch.filter(i=>progress(i)[0]==='ok').length} già nel treno, ${ch.filter(i=>!prsFor(i.n).length).length} ${PICK?'senza una PR aperta su '+WB:'ancora senza PR'}.`:PICK?'. Qui ci sono solo le issue che hanno già una PR: segna Dentro quelle approvate.':'. Scegli da dove partire: chi lavora parte dalle issue segnate Dentro, nell\'ordine che dai.');
+ const pool=PICK?I.filter(i=>hasPr(i)||markOf(i.n)):I;
+ subs($('rsub'),[['cernita','Cernita',pool.length],['scelte','Scelte',ch.length],['treno','Treno',D.prs.length],LB.staged&&['prova','In prova',I.filter(i=>has(i,LB.staged)).length],['giro','Bozza del giro',voci().filter(v=>v.stato!=='scartata').length]].filter(Boolean),sub);
  $('rfilt').hidden=sub!=='cernita';renderRelBar();
  const b=$('tabs').querySelector('[data-tab=release]');b.querySelector('.cnt')?.remove();if(ch.length)b.insertAdjacentHTML('beforeend',`<span class="cnt" aria-label="${ch.length} issue scelte">${ch.length}</span>`);
  if(sub==='treno'){fill('release',$('rgrid'),['PR','Titolo','Issue','Treno'],D.prs.slice().sort((a,b)=>inTrain(a).length-inTrain(b).length||b.n-a.n).map(p=>{const why=inTrain(p);
@@ -486,9 +497,9 @@ function renderRelease(){const I=openIssues(),ch=chosen(),ms=nextMs(),q=S.f.rq.t
  if(sub==='scelte'){fill('release',$('rgrid'),['N.','#','Titolo','Avanzamento','Milestone'],ch.map((i,k)=>{const pg=progress(i);
    return `<tr class="row" data-k="i${i.n}" tabindex="0"><td class="n">${k+1}</td><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td class="nw">${chip(pg[0],pg[1])}</td><td class="nw m">${ms&&i.milestone===ms.title?'allineata':'da allineare'}</td></tr>`}).join(''),'Nessuna issue scelta: segnale Dentro dalla Cernita.');return}
  const rank=i=>{const m=markOf(i.n);return m==='dentro'?0:m==='forse'?1:m==='fuori'?4:(has(i,LB.testing)||has(i,'bug'))?2:3};
- const rows=I.filter(i=>!q||('#'+i.n+' '+i.title+' '+i.labels.join(' ')).toLowerCase().includes(q)).sort((a,b)=>rank(a)-rank(b)||(rank(a)===0?(S.selx[a.n].ord||0)-(S.selx[b.n].ord||0):b.updated.localeCompare(a.updated))||b.n-a.n);
+ const rows=pool.filter(i=>!q||('#'+i.n+' '+i.title+' '+i.labels.join(' ')).toLowerCase().includes(q)).sort((a,b)=>rank(a)-rank(b)||(rank(a)===0?(S.selx[a.n].ord||0)-(S.selx[b.n].ord||0):b.updated.localeCompare(a.updated))||b.n-a.n);
  fill('release',$('rgrid'),['Scelta','#','Titolo','Etichette','Avanzamento'],rows.map(i=>{const m=markOf(i.n),pg=progress(i);
-  return `<tr class="row" data-k="i${i.n}" tabindex="0"><td class="nw">${m?chip(MARK[m][0],MARK[m][1]):'<span class="m">—</span>'}</td><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels.filter(l=>!l.startsWith(LB.wave)))}</td><td class="nw">${pg[0]==='idle'?'<span class="m">senza PR</span>':chip(pg[0],pg[1])}</td></tr>`}).join(''),'Nessuna issue con questo filtro.')}
+  return `<tr class="row" data-k="i${i.n}" tabindex="0"><td class="nw">${m?chip(MARK[m][0],MARK[m][1]):'<span class="m">—</span>'}</td><td class="n">#${i.n}</td><td class="t">${esc(i.title)}</td><td>${labs(i.labels.filter(l=>!l.startsWith(LB.wave)))}</td><td class="nw">${pg[0]==='idle'?'<span class="m">senza PR</span>':chip(pg[0],pg[1])}</td></tr>`}).join(''),PICK&&!q?'Nessuna issue aperta ha ancora una PR.':'Nessuna issue con questo filtro.')}
 DET.release=key=>{const box=$('rdet');if(!key){box.innerHTML='<p class="empty">Nessuna riga selezionata.</p>';return}
  const k=String(key)[0],id=String(key).slice(1);
  if(k==='p'){const p=D.prs.find(x=>x.n===+id);if(!p)return;const why=inTrain(p);
@@ -651,10 +662,13 @@ $('main').addEventListener('click',async e=>{const t=e.target;
  const at=t.closest('[data-attach]');if(at){setAttach(at.dataset.attach);return}
  const ev=t.closest('[data-env]');if(ev){envAction(ev.dataset.env,ev);return}
  const dd=t.closest('[data-doc]');if(dd){docAction(dd.dataset.doc,dd);return}
+ if(t.closest('[data-pickclear]')){S.pick=[];ls.set(LK+'pick','[]');renderIssues();return}
  const rl=t.closest('[data-rel]');if(rl){relAction(rl.dataset.rel,rl);return}
  const rg=t.closest('[data-relgo]');if(rg){S.f.rel='cernita';S.f.rq='';$('rfilt').value='';show('release');select('release','i'+rg.dataset.relgo);return}
  if(t.closest('a,button,input,select,textarea,label'))return;
  const r=t.closest('.row');if(r)select(r.closest('[data-view]').dataset.view,r.dataset.k)});
+$('main').addEventListener('change',e=>{const c=e.target.closest('[data-pick]');if(!c)return;const n=+c.dataset.pick;
+ S.pick=S.pick.filter(x=>x!==n);if(c.checked)S.pick.push(n);ls.set(LK+'pick',JSON.stringify(S.pick));renderIssueBar()});
 $('main').addEventListener('keydown',e=>{const r=e.target.closest('.row');if(!r||e.target!==r)return;
  if(e.key==='Enter'||e.key===' '){e.preventDefault();select(r.closest('[data-view]').dataset.view,r.dataset.k);return}
  if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;const all=[...r.closest('table').querySelectorAll('.row')],x=all[all.indexOf(r)+(e.key==='ArrowDown'?1:-1)];
