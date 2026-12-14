@@ -428,6 +428,17 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
 
+## A Regia per project — 0.77.0
+
+How a release is chosen is now a setting of the project, not of the page.
+`release.pick: "with_pr"` in `regia.json` is for a project that releases what
+is already built and tried: the Release tab lists only the issues that have a
+pull request (open, merged, or carrying the `staged` label) and says for each
+whether one is open on the release base, and the choice of what to work on
+moves to the Issue tab, a tick per issue and the work command for the ticked
+ones, kept in the reader's browser. Without the key the page is unchanged:
+every open issue in the Release tab, the work command next to the milestone.
+
 ## The milestone is the release — 0.76.0
 
 The next release is now the forge's open milestone, from the choice to the
