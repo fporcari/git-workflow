@@ -589,6 +589,16 @@ class Desk:
         section = stanceslib.review_section(self.queue(), deskstate.load(self.repo), self.me)
         return {"rows": stanceslib.todo(section)}
 
+    def rows_in_loops(self, but):
+        """The rows of the open loops, clicked or one-shot, other than `but`:
+        the same set pressed again is that loop's own request."""
+        rows = {n for n, key in deskstate.held_rows(deskstate.load(self.repo)).items()
+                if key != but}
+        for job in jobs.active(self.repo):
+            if "run:%s" % job.get("key") != but:
+                rows.update(int(n) for n in (job.get("request") or {}).get("ns") or [])
+        return rows
+
     def live_state(self):
         st = deskstate.load(self.repo)
         active_jobs = jobs.active(self.repo)
@@ -605,6 +615,7 @@ class Desk:
                 "prepare": {kind: stanceslib.prepare_info(st, kind, held)
                             for kind, held in self.preparing().items()},
                 "working": deskstate.working(self.repo, st),
+                "workings": deskstate.workings(self.repo, st),
                 "provider_refresh": st.get("provider_refresh"),
                 # the stamp, not the grid: the page reads the reconciled rows
                 # from /api/queue rather than matching fingerprints a second
@@ -939,7 +950,7 @@ class ScopeDesk:
         parts = [(d.repo, d.live_state()) for d in self.desks]
         feed = [dict(line, repo=repo) for repo, st in parts for line in st["feed"]]
         feed.sort(key=lambda line: line.get("at") or "")
-        workings = [dict(st["working"], repo=repo) for repo, st in parts if st["working"]]
+        workings = [dict(mark, repo=repo) for repo, st in parts for mark in st["workings"]]
         refreshes = [st["provider_refresh"] for _, st in parts if st["provider_refresh"]]
         stamps = [st["triage"]["generated"] for _, st in parts if st["triage"]["generated"]]
         chats = [st["chat"] for _, st in parts if st["chat"]["attached"]]
@@ -1304,8 +1315,14 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError as exc:
             self._send(400, {"error": str(exc)})
             return
-        for desk, _ in groups:
+        for desk, ns in groups:
             if not self._can_work(desk):
+                return
+            held = desk.rows_in_loops(deskstate.loop_key(flow, ns))
+            taken = [n for n in ns if n in held]
+            if taken:
+                self._send(409, {"error": "%s: già in un loop aperto, si rilancia quando finisce"
+                                          % " ".join("#%d" % n for n in taken)})
                 return
         # rows chosen by hand: the loop works exactly those, in this order,
         # and stops — one loop per repository, each in its own clone.
@@ -1316,7 +1333,7 @@ class Handler(BaseHTTPRequestHandler):
             label = "%s · %d scelte" % (flow, len(ns)) if ns else flow
             response = self._chat_handoff(
                 desk, "run", None, {"flow": flow, "ns": ns, "batch": batch}, label,
-                key="run:%s" % flow)
+                key=deskstate.loop_key(flow, ns))
             if response is None:
                 response = {"job": jobs.operation(
                     desk.repo, flow, {"ns": ns, "batch": batch},

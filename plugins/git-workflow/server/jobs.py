@@ -664,7 +664,7 @@ def parse_operation(agent, stdout, output_path=None):
     return result
 
 
-def persist_operation(repo, result, n=None, flow=None, state=None):
+def persist_operation(repo, result, n=None, flow=None, state=None, key=None):
     if n is not None:
         def mutate(state):
             order = state.setdefault("orders", {}).setdefault(str(n), {})
@@ -672,7 +672,8 @@ def persist_operation(repo, result, n=None, flow=None, state=None):
         deskstate.apply(repo, mutate, state)
     # the loop's own report outlives its job file: the page has nowhere else
     # to read what a finished run decided, and terminal records get pruned
-    label = "order:%s" % n if n is not None else (flow or "run")
+    key = key or ("order:%s" % n if n is not None else "run:%s" % (flow or "run"))
+    label = key.removeprefix("run:")
     def keep(state):
         state.setdefault("runs", {})[label] = {
             "status": result["status"], "report": result["report"],
@@ -680,7 +681,6 @@ def persist_operation(repo, result, n=None, flow=None, state=None):
     deskstate.apply(repo, keep, state)
     # the server's word on the flow is the last one: a skill that closed the
     # ledger itself on the way out cannot leave "done" over a needs-input
-    key = "order:%s" % n if n is not None else "run:%s" % (flow or "run")
     deskstate.close_request(repo, key, result["status"], result["report"], state=state)
     if result["provider_changed"]:
         deskstate.request_provider_refresh(repo, state=state)
@@ -997,6 +997,7 @@ def operation(repo, flow, payload, me, cwd, agent="auto"):
         raise ValueError("unknown operation flow")
     n = int(payload["n"]) if flow == "order" else None
     skill = "pr-loop" if flow in ("pr-loop", "order") else "issue-loop"
+    ledger = "order:%s" % n if n is not None else deskstate.loop_key(flow, payload.get("ns"))
     mandate = (
         "Execute only order #%s already recorded under orders.%s in the desk "
         "state. The user's Go click is the authorization for that displayed "
@@ -1011,13 +1012,14 @@ def operation(repo, flow, payload, me, cwd, agent="auto"):
         "desk mode. %s Do not wait for chat input. Never add AI attribution. "
         "Never import the server modules, never write the desk state file and "
         "never call notify.py --done or --failed: the server persists your JSON "
-        "and closes the job (notify.py --working progress lines are welcome). "
+        "and closes the job (notify.py --working progress lines and claims.py "
+        "are welcome). Your loop key is %s. "
         "Return exactly the JSON required by %s. provider_changed is true only "
         "if you actually changed GitHub or Forgejo."
-        % (PLUGIN_ROOT, skill, repo, me, mandate, OPERATION_SCHEMA))
+        % (PLUGIN_ROOT, skill, repo, me, mandate, ledger, OPERATION_SCHEMA))
     persister = lambda target, result: persist_operation(  # noqa: E731
-        target, result, n, flow)
-    key = "order:%s" % n if n is not None else flow
+        target, result, n, flow, key=ledger)
+    key = ledger.removeprefix("run:")
     return _spawn("operation", key, agent, repo, dict(payload, flow=flow),
                   prompt, "", OPERATION_TIMEOUT, cwd, OPERATION_SCHEMA,
                   parse_operation, persister, read_only=False,

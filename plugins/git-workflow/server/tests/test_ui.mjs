@@ -366,6 +366,30 @@ ok("a row to reject shows its motivation, editable", !!area() && area().dataset.
   page.applyDesk(snapshot);
 }
 
+{
+  const [held, free] = page.visiblePrs().filter(r => !r.requests || !r.requests.run);
+  const locked = JSON.parse(JSON.stringify(snapshot));
+  locked.queue.rows.find(r => r.n === held.n).requests = { run: { status: "running", via: "chat-session",
+    kind: "run", at: "10:00:00", payload: { flow: "pr-loop", ns: [held.n], batch: 1 } } };
+  locked.state = { ...locked.state, flows: { [`pr-loop:${held.n}`]: { status: "running", via: "chat-session" } } };
+  page.applyDesk(locked);
+  page.render();
+  const bar = () => document.getElementById("pickBar").innerHTML.replace(/\s+/g, " ");
+  const row = n => page.state.prs.find(r => r.n === n);
+  page.clearPicks();
+  page.togglePick(row(free.n));
+  ok("a loop on one row leaves ▶ pr-loop open for the others", /id="pRun" title/.test(bar()), bar());
+  page.togglePick(row(held.n));
+  ok("a row already in a loop cannot be launched again",
+     /id="pRun" disabled/.test(bar()) && bar().includes(`#${held.n} già in un loop aperto`), bar());
+  page.clearPicks();
+  const run = document.getElementById("btnRun");
+  ok("the whole-queue button stays free and counts the loops on chosen rows",
+     run.disabled === false && /1 su righe scelte/.test(run.textContent), run.textContent);
+  page.applyDesk(snapshot);
+  page.render();
+}
+
 /* ---- 7. the preparation: small in the status bar while it runs, a banner when it fails ---- */
 page.applyState({ prepare: { pr: { status: "running", phrase: "triage PR · in corso", due: [], landed: [], failed: {} },
                              issue: { status: "running", phrase: "triage issue · in corso", due: [], landed: [], failed: {} } } });

@@ -2863,8 +2863,54 @@ class AttachedChat(unittest.TestCase):
         operation.assert_not_called()
         self.assertEqual(payload["via"], "chat")
         self.assertEqual(
-            deskstate.load(REPO)["requests"]["run:pr-loop"]["payload"],
+            deskstate.load(REPO)["requests"]["run:pr-loop:1145"]["payload"],
             {"flow": "pr-loop", "ns": [1145], "batch": 2})
+
+    def _run_loop(self, flow, ns):
+        try:
+            return self.post("/api/run", {"flow": flow, "ns": ns, "batch": len(ns)})
+        except HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+
+    def test_loops_of_the_same_kind_run_side_by_side(self):
+        """One key per flow made the second click the first one's: it was
+        answered "in coda" and dropped."""
+        deskstate.chat_heartbeat(REPO, "test-chat")
+        for ns in ([1166], [1170, 1169], []):
+            status, payload = self._run_loop("issue-loop", ns)
+            self.assertEqual((status, payload["created"]), (202, True), ns)
+        ledger = deskstate.load(REPO)["requests"]
+        self.assertEqual({key: ledger[key]["payload"]["ns"] for key in ledger},
+                         {"run:issue-loop:1166": [1166],
+                          "run:issue-loop:1169-1170": [1170, 1169],
+                          "run:issue-loop": []})
+        first = deskstate.claim_request(REPO, "test-chat")
+        deskstate.close_request(REPO, first["key"], "done", "1 PR")
+        ledger = deskstate.load(REPO)["requests"]
+        self.assertEqual(sorted(r["status"] for r in ledger.values()),
+                         ["done", "queued", "queued"])
+
+    def test_a_row_in_an_open_loop_is_not_launched_twice(self):
+        deskstate.chat_heartbeat(REPO, "test-chat")
+        self._run_loop("issue-loop", [1166, 1170])
+        status, payload = self._run_loop("issue-loop", [1170, 1166])
+        self.assertEqual((status, payload["created"]), (202, False),
+                         "the same set in another order is the same loop")
+        status, payload = self._run_loop("issue-loop", [1170, 1171])
+        self.assertEqual(status, 409)
+        self.assertIn("#1170", payload["error"])
+        self.assertNotIn("#1171", payload["error"])
+        deskstate.close_request(REPO, "run:issue-loop:1166-1170", "done", "2 PR")
+        self.assertEqual(self._run_loop("issue-loop", [1170, 1171])[0], 202)
+
+    def test_a_row_of_a_one_shot_loop_is_not_launched_twice(self):
+        live = [{"key": "issue-loop:1166", "request": {"flow": "issue-loop", "ns": [1166]}}]
+        with mock.patch.object(jobs, "active", return_value=live), \
+                mock.patch.object(jobs, "operation", return_value="job") as operation:
+            self.assertEqual(self._run_loop("issue-loop", [1166, 1170])[0], 409)
+            operation.assert_not_called()
+            self.assertEqual(self._run_loop("issue-loop", [1166])[0], 202)
+            self.assertEqual(self._run_loop("issue-loop", [1170])[0], 202)
 
     def test_a_second_press_reuses_the_queued_request(self):
         deskstate.chat_heartbeat(REPO, "test-chat")
@@ -3597,7 +3643,7 @@ class WorkingMarker(unittest.TestCase):
         progress, which is worse than no highlight."""
         deskstate.set_working(REPO, 1145, "…")
         state = deskstate.load(REPO)
-        state["working"]["epoch"] -= deskstate.WORKING_STALE + 10
+        state["workings"][""]["epoch"] -= deskstate.WORKING_STALE + 10
         deskstate.save(REPO, state)
         self.assertIsNone(deskstate.working(REPO))
 
@@ -3622,6 +3668,22 @@ class WorkingMarker(unittest.TestCase):
         out = run("--idle", "coda svuotata")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIsNone(deskstate.working(REPO))
+
+    def test_two_loops_keep_their_own_rows_lit(self):
+        one, two = "run:issue-loop:1145-1146", "run:issue-loop:1128"
+        run = lambda *args: subprocess.run(  # noqa: E731
+            [sys.executable, str(ROOT / "notify.py"), "--repo", REPO, *args],
+            check=True, capture_output=True, env=dict(os.environ))
+        run("--loop", one, "--batch", "1145,1146", "--working", "in analisi")
+        run("--loop", two, "--batch", "1128", "--working", "in analisi")
+        run("--pr", "1146", "--working", "giro i test")
+        lit = {m["loop"]: m["ns"] for m in deskstate.workings(REPO)}
+        self.assertEqual(lit, {one: [1145, 1146], two: [1128]})
+        self.assertEqual(len(fresh_desk().live_state()["workings"]), 2)
+        run("--done", two, "1 PR")
+        self.assertEqual([m["loop"] for m in deskstate.workings(REPO)], [one])
+        run("--loop", one, "--idle", "finito")
+        self.assertEqual(deskstate.workings(REPO), [])
 
     def test_a_batch_marks_every_row_it_is_working(self):
         """N agents in N worktrees: a marker naming one of them leaves the

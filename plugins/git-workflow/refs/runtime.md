@@ -217,7 +217,8 @@ Every `pr-loop` and `issue-loop` launched from the desk chat — a ▶ `run`
 click, or the command typed there — runs in a child session of its own, never
 in the desk chat. The desk chat stays the remote: free for the next click, so
 a pr-loop on three PRs, an issue-loop on two issues and another pr-loop on two
-PRs run side by side, each in its own chat. The click, or the typed command,
+PRs run side by side, each in its own chat, under its own key and with its own
+claims (`pr-loop` → *When another loop is open*). The click, or the typed command,
 is the user's request for that child: start it, do not offer it.
 
 - Claude Code (desktop app): `mcp__ccd_session__start_session`, loaded with
@@ -241,11 +242,12 @@ the chat that runs the command. Its first move parks the request again
 with `--runner "$CLAUDE_CODE_SESSION_ID"` (Codex: `$CODEX_THREAD_ID`), so the
 row's ↗ leads to the child instead of the desk chat. A request refused as expired (a loop longer
 than the operation budget) is closed by hand instead:
-`notify.py --done run:<flow> "<report>"`.
+`notify.py --done run:<flow>:<ns> "<report>"`, the click's own key.
 
 The brief is self-contained: the repository and its checkout path, the
 loop, `ns` and `batch` as the click or the command gave them, the scope note
-if any, and for a click its request key, request id and desk session id.
+if any, the loop's key (git-desk, *The loop's key*), and for a click its
+request id and desk session id.
 The mandate:
 
 > Read `<PLUGIN_ROOT>/skills/<pr-loop|issue-loop>/SKILL.md` and run it on

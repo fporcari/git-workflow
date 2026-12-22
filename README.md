@@ -162,7 +162,8 @@ Both are **explicit-invocation only**, and both take the same mandate:
 `batch=N` (N > 1) runs the analyses in background and hands them back as one
 digest, clamped to 20, with at most four agents running at once. Launched
 from the desk chat, each loop runs in a child session of its own, so several
-loops run side by side.
+loops run side by side, two of the same kind included: a row already in an
+open loop waits for it, the others can go to a new one.
 
 | skill | what it does |
 |---|---|
@@ -173,7 +174,9 @@ With `batch=N` an approved batch is never handed straight to N agents: the
 loop builds a conflict graph first — same file, stacked PRs, the same issue, a
 merge or a realign sharing a base — and runs the connected components in
 parallel while the members of one component run in sequence. Unknown means
-sequential. Failures are reported per item; nothing ever says a group
+sequential. Across loops the same rule holds through claims
+(`server/claims.py`): an item whose files another open loop holds waits, and
+merges on one base take turns. Failures are reported per item; nothing ever says a group
 succeeded.
 
 ### Analyze exactly one
@@ -427,6 +430,20 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## Two loops of the same kind — 0.78.0
+
+0.72 gave every loop a chat of its own, but the desk's ledger still had one
+key per kind: with an `issue-loop` running, a second one from a row was
+answered "in coda" and dropped, its rows took the highlight from the first,
+and a loop closing by hand closed the other's request. Now a loop's key is its
+numbers (`run:issue-loop:1128-1145`), so each has its own request, highlight,
+claims and report. What locks is the row, not the button: a row in an open
+loop cannot be launched twice, every other row can. The loop over the whole
+queue stays one per kind and leaves the others' rows alone. Before an approved
+item starts, its loop claims the files it will touch (`server/claims.py`):
+the check and the write are one locked update, and a claim falls with its
+loop's request or after two hours without renewal.
 
 ## A Regia per project — 0.77.0
 
