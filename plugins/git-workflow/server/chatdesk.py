@@ -41,7 +41,7 @@ the buttons enqueue, and the pair of commands here is its whole contract:
         Close the request as failed, with the reason the desk shows.
 
     python3 chatdesk.py park --repo owner/repo --session chat-id
-        --request run:pr-loop --request-id click-id "what runs in background"
+        --request run:pr-loop:1099 --request-id click-id "what runs in background"
         The work went to background agents: the request reads `running`, its
         button stays locked, and result or fail close it later — but the chat
         is free, so the next click is claimed instead of queuing behind it.
@@ -334,7 +334,7 @@ def close(repo, session, desk="both", out=sys.stdout, grace=5):
     return sorted(set(stopped))
 
 
-def _persist(repo, record, result, state):
+def _persist(repo, key, record, result, state):
     kind = record.get("kind")
     n = record.get("n")
     payload = record.get("payload") or {}
@@ -361,7 +361,8 @@ def _persist(repo, record, result, state):
         parsed = jobs.parse_operation("chat", raw)
         flow = payload.get("flow")
         jobs.persist_operation(repo, parsed,
-                               n if kind == "order" else None, flow, state=state)
+                               n if kind == "order" else None, flow, state=state,
+                               key=key)
         return parsed["report"]
     raise ValueError("unknown request kind %r" % kind)
 
@@ -376,11 +377,11 @@ def _record(state, key, session, request_id):
     return record
 
 
-def _release(state, record):
-    mark = state.get("working") or {}
+def _release(state, key, record):
     n = record.get("n")
-    if mark and n is not None and int(n) in mark.get("ns", []):
-        state.pop("working", None)
+    marks = state.get("workings") or {}
+    deskstate.drop_marks(state, key, *[
+        loop for loop, mark in marks.items() if n is not None and int(n) in mark["ns"]])
     _free_chat(state, record)
 
 
@@ -418,16 +419,16 @@ def result(repo, key, path, session, request_id):
     def mutate(state):
         record = _record(state, key, session, request_id)
         try:
-            report = _persist(repo, record, data, state)
+            report = _persist(repo, key, record, data, state)
         except ValueError as exc:
             deskstate.close_request(repo, key, "failed", str(exc), state=state)
-            _release(state, record)
+            _release(state, key, record)
             return None, str(exc)
         status = data.get("status") if isinstance(data, dict) else None
         if status not in ("needs-input", "failed"):
             status = "done"
         deskstate.close_request(repo, key, status, report, state=state)
-        _release(state, record)
+        _release(state, key, record)
         return report, None
     report, error = deskstate.update(repo, mutate)
     if error:
@@ -439,7 +440,7 @@ def fail(repo, key, why, session, request_id):
     def mutate(state):
         record = _record(state, key, session, request_id)
         deskstate.close_request(repo, key, "failed", why, state=state)
-        _release(state, record)
+        _release(state, key, record)
     deskstate.update(repo, mutate)
 
 

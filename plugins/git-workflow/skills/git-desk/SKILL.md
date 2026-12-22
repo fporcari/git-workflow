@@ -310,9 +310,9 @@ it in this conversation, by `kind`:
     in a child session of its own, never here (`runtime.md` → *Loop
     sessions*): park the request (`chatdesk.py park … "in sottochat"`),
     start or propose the child with the key, the request id and this chat's
-    session id in its brief, and end the turn. The row reads `running`, its
-    button stays locked, and this chat takes the next click at once; the
-    child closes the request. A `/pr-loop` or `/issue-loop` the user types
+    session id in its brief, and end the turn. Its rows read `running` and
+    stay locked, every other row can go to another loop, and this chat takes
+    the next click at once; the child closes the request. A `/pr-loop` or `/issue-loop` the user types
     in this chat goes to a child the same way, started at once.
 
   An analyze request may carry `payload.context`, the same compact desk probe
@@ -354,6 +354,16 @@ autonomous beyond what the skill already allows.
 than restating it — it encodes exact flags, and three copies of exact flags
 drift.**
 
+### The loop's key
+
+Several loops of the same kind run side by side, so each has a key of its own:
+`run:<flow>:<ns>`, the numbers it was launched on, ascending and joined by `-`
+(`run:issue-loop:1059-1128-1145`), or `run:<flow>` for the loop over the whole
+queue. A click's key comes with the click; a loop typed by hand builds it the
+same way. The key signs the loop's markers (`--loop`), its claims (`claims.py`,
+in `pr-loop` → *When another loop is open*) and its closing (`--done`): a loop
+that signs with another one's key closes somebody else's request.
+
 ### Say which rows you are on
 
 Any work on PRs or issues — a `run` above all, but also an `analyze` — marks
@@ -362,14 +372,15 @@ the needle is without reading the feed:
 
 ```bash
 # one at a time
-python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
+python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> --loop <loop-key> \
   --pr <n> --working "cosa stai facendo, in una riga"
 
 # a batch: every row it is working glows, not just the first
-python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
+python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> --loop <loop-key> \
   --batch 1145,1128,1059 --working "in parallelo, un worktree per PR"
 ```
 
+`--loop` keeps the loops apart: without it two of them overwrite one marker.
 Setting a number the marker does not hold **moves** it: that is the loop
 walking to the next one. Setting one the live batch **does** hold refines
 that item and leaves the set standing — which is how per-item progress
@@ -399,11 +410,11 @@ python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
 ```
 
 Keys: `analyze:<n>`, `explain:<n>`, `order:<n>`, `issue-analyze:<n>`,
-`triage:<flow>`, `run:<flow>`, `review:<approve|changes>`, `close:issues`. A
+`triage:<flow>`, `run:<flow>` or `run:<flow>:<ns>`, `review:<approve|changes>`, `close:issues`. A
 request never closed goes stale after half an hour so a dead session cannot
 wedge the button forever — a backstop, not a substitute for closing it.
 
-**One request per loop, not per item.** `run:<flow>` stays a single request
+**One request per loop, not per item.** A loop stays a single request
 however wide the loop's batches: closing it per item would re-arm the ▶
 button mid-loop. What a batch changes is the *report*, which names every
 item — a group of four with one failure is three successes and one failure,
@@ -411,7 +422,7 @@ said in four names:
 
 ```bash
 python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
-  --done run:pr-loop "2 merge (#1145 #1059), 1 fallita (#1128: conflitto in un file che la base ha riscritto), 3 non raggiunte"
+  --done run:pr-loop:1059-1128-1145 "2 merge (#1145 #1059), 1 fallita (#1128: conflitto in un file che la base ha riscritto), 3 non raggiunte"
 ```
 
 Use `--failed` only when **nothing** was accomplished. A loop that merged two

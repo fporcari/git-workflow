@@ -399,6 +399,20 @@ class Packaging(unittest.TestCase):
         issues = " ".join((PLUGIN / "skills" / "issue-loop" / "SKILL.md").read_text().split())
         self.assertIn("**Hands-on**", issues)
 
+    def test_loops_side_by_side_sign_with_their_own_key_and_claim(self):
+        desk = (PLUGIN / "skills" / "git-desk" / "SKILL.md").read_text()
+        self.assertIn("### The loop's key", desk)
+        rule = (PLUGIN / "skills" / "pr-loop" / "SKILL.md").read_text()
+        self.assertIn("### When another loop is open", rule)
+        for action in ("list", "take", "release"):
+            self.assertIn("claims.py %s" % action, rule)
+        for name in ("pr-loop", "issue-loop"):
+            loop = (PLUGIN / "skills" / name / "SKILL.md").read_text()
+            self.assertIn("*When another loop is open*" if name == "issue-loop"
+                          else "--loop <loop-key>", loop)
+            self.assertIn("--done <loop-key>", loop, name)
+            self.assertNotIn("--done run:%s \"" % name, loop)
+
     def test_the_verification_checklist_keeps_its_cases(self):
         why = (PLUGIN / "refs" / "pr-verification-WHY.md").read_text()
         self.assertIn("claim, not evidence", why)

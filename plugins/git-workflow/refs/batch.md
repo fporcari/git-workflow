@@ -19,7 +19,7 @@ halfway to ask a question has failed at the one thing it is for.
    `ISSUE · issue-loop · 3 in background — ti avviso col digest`.
    Every line this protocol prints starts with that tag: two loops can run
    from the same desk, and the tag is how a reader tells them apart.
-2. Mark the rows (`notify.py --batch <ns> --working "in analisi"`).
+2. Mark the rows (`notify.py --loop <loop-key> --batch <ns> --working "in analisi"`).
 3. Spawn one **read-only** analysis agent per item, in background (runtime.md,
    *Background delegation*), **at most four running at once**; the next starts
    as one finishes. The size of the batch is the queue's business, not the
@@ -105,7 +105,8 @@ nothing proceeds, and the digest is still there when he comes back.
 
 The approved lines run under the loop's own parallel rule (`pr-loop`, *What
 can run in parallel, and what cannot*): conflict graph, components in
-parallel, one worktree per item, never more than four agents at once. Park
+parallel, one worktree per item, never more than four agents at once, each
+item claimed first (`pr-loop`, *When another loop is open*). Park
 the request again, mark the rows, end the turn.
 
 A question that comes up while an agent works does **not** interrupt: the
@@ -119,4 +120,4 @@ When the last agent is back: the push notification, a feed line, and the
 outcome — **per item, never aggregate** — then the questions that came up,
 one line each, under **Serve te**. Close the request: `chatdesk.py result`
 with `done`, or `needs-input` while a *Serve te* line stands; by hand,
-`notify.py --done run:<flow>` (git-desk, *Rows and requests*).
+`notify.py --done <loop-key>` (git-desk, *Rows and requests*).

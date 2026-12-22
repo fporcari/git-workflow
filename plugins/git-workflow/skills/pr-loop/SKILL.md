@@ -501,6 +501,41 @@ Every agent that touches a working tree runs one worktree per PR, under
 worth reading. That file is the protocol; every one of its entries bites
 harder with several agents at once.
 
+### When another loop is open
+
+The graph above sees one loop's items; other loops of this repository may be
+at work in other chats. **This section too is the rule for both loops.** Every
+command takes the loop's own key (`git-desk` → *The loop's key*):
+
+- **Before picking from the queue** — never needed for numbers he named:
+
+  ```bash
+  python3 <PLUGIN_ROOT>/server/claims.py list --repo <owner/repo> --loop <loop-key>
+  ```
+
+  Leave out the rows it names: another loop has them.
+- **Before starting an approved item**, claim what it will touch: the files of
+  the conflict graph, `#<issue>` for each issue it closes, `base:<branch>` for
+  a merge or a realign, Lane A's included:
+
+  ```bash
+  python3 <PLUGIN_ROOT>/server/claims.py take --repo <owner/repo> --loop <loop-key> \
+    --n <n> path/one.py path/two.py '#1145'
+  ```
+
+  `ok: false` names the loop, the item and what they share, and claimed
+  nothing: **do not start the item**. Go on with the others and take again each
+  time one of yours finishes, never polling. Still refused when nothing else is
+  left: report it, `#1128 in attesa: #1145 dell'altro loop tocca lo stesso
+  file`, as an item not started.
+- **When the item is over** — merged, PR open, failed —
+  `claims.py release … --n <n>`. An item longer than two hours takes again to
+  renew. Closing the request releases whatever is left.
+
+Unknown files stay sequential across loops too: an item that cannot name them
+starts only when `list` shows no claims. Four agents is each loop's ceiling, so
+two loops are up to eight.
+
 ### When one of them fails
 
 Each agent returns `{n, status: ok|failed, what, why}`. The report is **per
@@ -704,14 +739,14 @@ the end of the loop:
   the loop's request when it ends:
 
 ```bash
-python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
+python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> --loop <loop-key> \
   --pr <n> --working "cosa stai facendo su questa, in una riga"
 
-python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
+python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> --loop <loop-key> \
   --batch 1145,1128,1059 --working "in parallelo, un worktree per PR"
 
 python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
-  --done run:pr-loop "2 merge (#1145 #1059), 1 riallineo (#1102), 1 fallita (#1128: conflitto in un file che la base ha riscritto)"
+  --done <loop-key> "2 merge (#1145 #1059), 1 riallineo (#1102), 1 fallita (#1128: conflitto in un file che la base ha riscritto)"
 ```
 
 **The semantics of those flags** — why a batch marker is a set, why marking one

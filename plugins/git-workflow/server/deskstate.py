@@ -180,6 +180,8 @@ def apply(repo, mutate, state=None):
 
 REQUEST_STALE = 1800
 WORKING_STALE = 900          # a run that stopped saying anything
+CLAIM_STALE = 7200           # a claim nobody renewed: its loop is gone
+OPEN = ("preparing", "queued", "taken", "running")
 CHAT_STALE = 45              # heartbeat older than this = no chat attached
 CHAT_CLAIM_GRACE = 20        # a live wait loop claims within one heartbeat
 
@@ -404,7 +406,7 @@ def _mark(ns, msg, items=None):
             "epoch": time.time(), "at": time.strftime("%H:%M:%S")}
 
 
-def set_working(repo, n, msg=""):
+def set_working(repo, n, msg="", loop=""):
     """Mark the PR (or issue) the chat is on RIGHT NOW.
 
     pr-loop walks the queue and the desk is the radar: the user wants to see
@@ -413,22 +415,26 @@ def set_working(repo, n, msg=""):
     While a batch is live, marking one of ITS numbers refines that item and
     leaves the set standing — otherwise every per-item progress line would
     collapse a batch of four back to a single glowing row.
+
+    `loop` is the request key of the loop that speaks: each loop has a marker
+    of its own, so two running side by side never erase each other's rows.
     """
     n = int(n)
     def mutate(state):
-        mark = state.get("working") or {}
-        if n in (mark.get("ns") or []):
-            mark.setdefault("items", {})[str(n)] = msg
-            mark["epoch"] = time.time()
-            mark["at"] = time.strftime("%H:%M:%S")
-        else:
-            mark = _mark([n], msg, {str(n): msg})
-        state["working"] = mark
+        marks = state.setdefault("workings", {})
+        owner = next((key for key, mark in marks.items() if n in mark["ns"]
+                      and (not loop or key == loop)), None)
+        if owner is None:
+            marks[loop] = _mark([n], msg, {str(n): msg})
+            return marks[loop]
+        mark = marks[owner]
+        mark["items"][str(n)] = msg
+        mark.update(epoch=time.time(), at=time.strftime("%H:%M:%S"))
         return mark
     return update(repo, mutate)
 
 
-def set_working_batch(repo, ns, msg=""):
+def set_working_batch(repo, ns, msg="", loop=""):
     """Mark the several rows a batch is working in parallel.
 
     One number would leave the other rows reading as idle while an agent is
@@ -438,35 +444,104 @@ def set_working_batch(repo, ns, msg=""):
     """
     ns = [int(n) for n in ns]
     if not ns:
-        clear_working(repo)
+        clear_working(repo, loop)
         return None
     def mutate(state):
-        state["working"] = _mark(ns, msg)
-        return state["working"]
+        marks = state.setdefault("workings", {})
+        marks[loop] = _mark(ns, msg)
+        return marks[loop]
     return update(repo, mutate)
 
 
-def clear_working(repo):
-    update(repo, lambda state: state.pop("working", None))
+def drop_marks(state, *loops):
+    for loop in loops:
+        (state.get("workings") or {}).pop(loop, None)
+
+
+def clear_working(repo, *loops):
+    """Drop the marker of the loops named; with none, the one nobody signed."""
+    update(repo, lambda state: drop_marks(state, *(loops or ("",))))
+
+
+def workings(repo, state=None):
+    """The live markers, one per loop, the latest first. A marker nobody
+    updated for a quarter of an hour is dropped: a highlight stuck on a row
+    after the run died is worse than no highlight, because it reads as work
+    in progress."""
+    state = state if state is not None else load(repo)
+    live = [dict(mark, loop=loop) for loop, mark in (state.get("workings") or {}).items()
+            if time.time() - mark.get("epoch", 0) <= WORKING_STALE]
+    return sorted(live, key=lambda mark: mark["epoch"], reverse=True)
 
 
 def working(repo, state=None):
-    """The live marker, or None. A marker nobody updated for a quarter of an
-    hour is dropped: a highlight stuck on a row after the run died is worse
-    than no highlight, because it reads as work in progress.
+    """The marker written last, or None."""
+    return next(iter(workings(repo, state)), None)
 
-    Always carries BOTH `n` and `ns`, whichever shape was written: the UI and
-    the tests read one field, not two code paths."""
-    state = state if state is not None else load(repo)
-    mark = state.get("working")
-    if not mark:
-        return None
-    if time.time() - mark.get("epoch", 0) > WORKING_STALE:
-        return None
-    mark = dict(mark)
-    mark.setdefault("ns", [mark["n"]] if mark.get("n") is not None else [])
-    mark.setdefault("items", {})
-    return mark
+
+def loop_key(flow, ns=()):
+    """The ledger key of a loop: one per set of numbers, so loops of the same
+    kind run side by side and the same set pressed twice stays one request.
+    Without numbers it is the loop over the whole queue, one at a time."""
+    ns = sorted({int(n) for n in ns or ()})
+    return "run:%s" % flow + (":%s" % "-".join(map(str, ns)) if ns else "")
+
+
+def loop_requests(state, *flows):
+    """[(key, record)] of the loops in the ledger, expired ones as stale."""
+    return [(key, effective(record))
+            for key, record in (state.get("requests") or {}).items()
+            if key.startswith("run:") and (not flows or key.split(":")[1] in flows)]
+
+
+def held_rows(state):
+    """{n: key} of the rows an open loop was launched on."""
+    return {int(n): key for key, record in loop_requests(state)
+            if record.get("status") in OPEN
+            for n in (record.get("payload") or {}).get("ns") or []}
+
+
+def live_claims(state):
+    """{loop: {n: claim}} without the claims nobody renewed."""
+    now = time.time()
+    live = {}
+    for loop, items in (state.get("claims") or {}).items():
+        kept = {n: claim for n, claim in items.items()
+                if now - claim["epoch"] <= CLAIM_STALE}
+        if kept:
+            live[loop] = kept
+    return live
+
+
+def claim(repo, loop, n, things):
+    """Reserve what item `n` of `loop` is about to touch. Returns the
+    conflicts, [] when the claim was taken: the check and the write are one
+    locked update, so two loops asking together cannot both be told yes.
+
+    `things` are file paths, `base:<branch>` for a merge or a realign, and the
+    item itself is always among them. Items of the same loop never conflict
+    here: their order is the loop's own conflict graph."""
+    wanted = set(things) | {"#%d" % int(n)}
+    def mutate(state):
+        claims = state["claims"] = live_claims(state)
+        conflicts = [{"loop": other, "n": int(m), "on": sorted(wanted & set(held["things"]))}
+                     for other, items in claims.items() if other != loop
+                     for m, held in items.items() if wanted & set(held["things"])]
+        if not conflicts:
+            claims.setdefault(loop, {})[str(int(n))] = {
+                "things": sorted(wanted), "epoch": time.time()}
+        return conflicts
+    return update(repo, mutate)
+
+
+def release_claims(repo, loop, n=None):
+    def mutate(state):
+        claims = state.get("claims") or {}
+        if n is None:
+            claims.pop(loop, None)
+        else:
+            claims.get(loop, {}).pop(str(int(n)), None)
+    update(repo, mutate)
 
 
 def request(repo, key, kind, n=None, label="", via="agent", payload=None,
@@ -487,8 +562,7 @@ def request(repo, key, kind, n=None, label="", via="agent", payload=None,
     def mutate(state):
         ledger = state.setdefault("requests", {})
         existing = ledger.get(key)
-        if existing and existing.get("status") in ("queued", "taken",
-                                                    "preparing", "running"):
+        if existing and existing.get("status") in OPEN:
             if not expired(existing):
                 return existing, False
             existing["status"] = "stale"
@@ -531,6 +605,7 @@ def close_request(repo, key, status="done", report="", state=None, request_id=No
         record.update(status=status, report=report,
                       closed_at=time.strftime("%H:%M:%S"))
         ledger[key] = record
+        (state.get("claims") or {}).pop(key, None)
         return record
     return apply(repo, mutate, state)
 
@@ -555,8 +630,14 @@ def annotate_requests(rows, state):
     per_row = {}
     for key, record in ledger.items():
         kind, _, number = key.rpartition(":")
-        if number.isdigit():
+        if number.isdigit() and not key.startswith("run:"):
             per_row.setdefault(int(number), {})[kind] = effective(record)
+    # oldest first and the open ones last: a row shows the loop it is in now,
+    # or how the latest one ended
+    for _, record in sorted(loop_requests(state), key=lambda item: (
+            item[1].get("status") in OPEN, item[1].get("epoch", 0))):
+        for n in (record.get("payload") or {}).get("ns") or []:
+            per_row.setdefault(int(n), {})["run"] = record
     for row in rows:
         row["requests"] = per_row.get(row["n"], {})
     return rows

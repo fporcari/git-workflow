@@ -102,6 +102,9 @@ Skip this entirely when he named the numbers. Otherwise, in order:
    triage first: it is the same data, and refusing to start costs more than
    the seconds those three reads take.
 
+Drop the rows another open loop already has (`claims.py list`: `pr-loop`,
+*When another loop is open*).
+
 Then order them. When `issue-triage` has written `impact` (its resolution
 order), `urgency` and `after` on the rows, that order is the queue: it
 already honours the dependencies. Otherwise build it yourself, reading the
@@ -252,13 +255,15 @@ order — the five ways two items conflict, and how to say the grouping before
 launching, are in `<PLUGIN_ROOT>/skills/pr-loop/SKILL.md`, *What can
 run in parallel, and what cannot*.
 
-Two things are this loop's own:
+Four things are this loop's own:
 
 - **the file list comes from the analyst, not from a diff.** There is no PR to
   read yet, so the intersection is over the files each verdict's minimal
   change names. An issue whose analysis names no files — a REQUEST with the
   design still open — is **not batchable**: it runs alone, after the parallel
   groups. Unknown means sequential.
+- **another loop may be open.** Before each approved item starts, claim the
+  files its verdict names, as the same file's *When another loop is open* says.
 - **the same-issue edge starts earlier.** Two items meeting on one issue would
   also race on `gw issue edit --add-assignee`, before either has a branch.
 - **`after` is an edge too.** An issue that follows another in the approved
@@ -321,21 +326,21 @@ Mark the rows you are on, so the dashboard is the radar instead of the feed,
 and close the loop's request when it ends:
 
 ```bash
-python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
+python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> --loop <loop-key> \
   --pr <n> --working "<one line: what you are doing on this one>"
 
-python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
+python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> --loop <loop-key> \
   --batch 1145,1128,1059 --working "fix in parallelo, un worktree per issue"
 
 python3 <PLUGIN_ROOT>/server/notify.py --repo <owner/repo> \
-  --done run:issue-loop "3 PR aperte (#1145 #1059 #1102), 1 fallita (#1128: la fixture pg non parte), 2 non raggiunte"
+  --done <loop-key> "3 PR aperte (#1145 #1059 #1102), 1 fallita (#1128: la fixture pg non parte), 2 non raggiunte"
 ```
 
 One feed line per action, in plain words, throughout. **The semantics of
-those flags** — why a batch marker is a set, why marking one member refines
+those flags** — how the loop's key is built, why a batch marker is a set, why marking one member refines
 it instead of collapsing it, why the loop closes ONE request however wide its
 batches, and when `--failed` is the wrong word — are in
 `<PLUGIN_ROOT>/skills/git-desk/SKILL.md` → *Rows and requests*,
-*Say which rows you are on* and *Close the request when you are
+*The loop's key*, *Say which rows you are on* and *Close the request when you are
 done*. That file is the protocol;
 this one only uses it.

@@ -7,6 +7,8 @@ happening step by step:
     python3 notify.py --repo owner/repo --pr N --working "sto leggendo il diff"
     python3 notify.py --repo owner/repo --batch 1145,1128 --working "fix in parallelo"
     python3 notify.py --repo owner/repo --idle "coda svuotata"
+
+Loops run side by side: each signs its markers with --loop <its request key>.
 """
 
 import argparse
@@ -40,6 +42,9 @@ def main():
     parser.add_argument("--working", action="store_true",
                         help="with --pr: the desk highlights that row as the "
                              "one being worked right now")
+    parser.add_argument("--loop", metavar="KEY", default="",
+                        help="with --working or --idle: the loop that speaks, by "
+                             "request key (run:issue-loop:1128-1145)")
     parser.add_argument("--idle", action="store_true",
                         help="nothing is being worked: drop the highlight")
     parser.add_argument("--refresh-provider", action="store_true",
@@ -58,11 +63,12 @@ def main():
         deskstate.request_provider_refresh(args.repo)
     if args.working and args.batch:
         ns = [int(x) for x in args.batch.replace("#", "").split(",") if x.strip()]
-        deskstate.set_working_batch(args.repo, ns, args.msg)
+        deskstate.set_working_batch(args.repo, ns, args.msg, args.loop)
     elif args.working and args.pr:
-        deskstate.set_working(args.repo, args.pr, args.msg)
+        deskstate.set_working(args.repo, args.pr, args.msg, args.loop)
     if args.idle or (args.done or args.failed) and not args.working:
-        deskstate.clear_working(args.repo)
+        closing = [key for key in (args.loop, args.done, args.failed) if key]
+        deskstate.clear_working(args.repo, *(closing if args.loop else closing + [""]))
     notify(args.repo, args.msg, args.pr)
 
 

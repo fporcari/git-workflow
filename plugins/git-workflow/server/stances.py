@@ -20,10 +20,11 @@ Issues — the open issues nobody holds and no PR carries:
 
 from datetime import date, datetime, timedelta
 
+import deskstate
 import verdicts
 
 REVIEW_TODOS = ("review it", "review it (maintainer)", "re-review it")
-OPEN = ("preparing", "queued", "taken", "running")
+OPEN = deskstate.OPEN
 GREEN = "SUCCESS"
 STAGE_WORDS = {"queued": "in coda", "starting": "parte…", "inspecting": "legge…",
                "testing": "verifica i test…", "working": "legge…",
@@ -220,11 +221,11 @@ def prepare_info(state, kind, running=None, now=None):
 
 
 def in_background(state, flow):
-    """{n: status} of the rows an open loop request of `flow` carries."""
-    record = (state.get("requests") or {}).get("run:%s" % flow) or {}
-    if record.get("status") not in OPEN + ("needs-input",):
-        return {}
-    return {int(n): record["status"] for n in (record.get("payload") or {}).get("ns") or []}
+    """{n: status} of the rows the open loop requests of `flow` carry."""
+    return {int(n): record["status"]
+            for _, record in deskstate.loop_requests(state, flow)
+            if record.get("status") in OPEN + ("needs-input",)
+            for n in (record.get("payload") or {}).get("ns") or []}
 
 
 def _issue_card(row, **extra):

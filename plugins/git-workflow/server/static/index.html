@@ -425,9 +425,11 @@ const repoLabel=repo=>labels[repo]||String(repo||"").split("/").pop();
 const STAGE_LABEL={queued:"in coda",starting:"avvio",working:"al lavoro",
   inspecting:"lettura",testing:"verifica",waiting:"in attesa",
   finalizing:"chiusura",done:"completato","needs-input":"serve una decisione",error:"errore"};
+/* deskstate.loop_key without its prefix: one entry per set of numbers. */
+const flowKey=(flow,ns)=>flow+(ns&&ns.length?":"+[...new Set(ns)].sort((a,b)=>a-b).join("-"):"");
 function jobUiKey(job){
   const req=job.request||{},flow=req.flow;
-  if(flow&&flow!=="order")return "flow:"+flow;
+  if(flow&&flow!=="order")return "flow:"+flowKey(flow,req.ns);
   if(req.n!==undefined)return (job.kind==="issue-analyze"?"i":"p")+`${req.repo||""}#${req.n}`;
   return "job:"+job.id;
 }
@@ -853,17 +855,19 @@ function renderTabs(){
   tri.classList.toggle("locked",!!triOut);
   const run=$("btnRun");
   const runFlow=onIssue?"issue-loop":"pr-loop";
+  // the whole-queue loop has one button; the loops on chosen rows lock their rows
   const runOut=flowOut(flows[runFlow]);
+  const aside=Object.keys(flows).filter(k=>k.startsWith(runFlow+":")&&flowOut(flows[k])).length;
   run.hidden=DESK==="threads";
   const runRec=flows[runFlow]||{};
-  run.textContent=(runOut?(runRec.status==="running"&&runRec.via==="chat-session"?"in background · ":runRec.via==="chat"?"in chat · ":"in corso · "):"▶ ")+runFlow;
+  run.textContent=(runOut?(runRec.status==="running"&&runRec.via==="chat-session"?"in background · ":runRec.via==="chat"?"in chat · ":"in corso · "):"▶ ")+runFlow+(aside?` · ${aside} su righe scelte`:"");
   run.title=onIssue
     ?"Avvia issue-loop: prende la issue più urgente, la propone e si ferma alla prima decisione. Per lavorarne alcune, spuntale."
     :"Avvia pr-loop: esegue le mosse già autorizzate e si ferma quando serve una decisione. Per lavorarne alcune, spuntale.";
   run.disabled=!agentReady||runOut||multi;
   if(multi)run.title="Su uno scope di più repo il loop parte sulle righe scelte: spunta quelle da lavorare.";
   run.classList.toggle("locked",!!runOut);
-  renderPick(runFlow,runOut);
+  renderPick(runFlow);
 }
 function pickedLabels(){
   return [...picked].map(k=>{const r=rowByKey(k);return r?refOf(r):k;});
@@ -872,19 +876,20 @@ function pickedRows(){return [...picked].map(rowByKey).filter(Boolean);}
 /* What the picked rows can do together depends on where they stand: the
    approvable are approved, the rejected get their motivations, the fixed
    issues are closed — anything else goes to the loop. */
-function renderPick(runFlow,runOut){
+function renderPick(runFlow){
   const bar=$("pickBar"),n=picked.size;
   bar.classList.toggle("on",n>0);
   if(!n)return;
   const label=pickedLabels().join(" ");
+  const inLoop=pickedRows().filter(loopOf);
   const sollecito=chaseForPicked();
   const bulk=bulkAction();
   bar.innerHTML=`<b>${n} scelt${n===1?"a":"e"}</b><span>${esc(label)}</span>
     <span class="right">
       ${bulk?`<button class="btn primary" id="pBulk" title="${esc(bulk.tip)}">${esc(bulk.label)} <span class="kbd">⏎</span></button>`:""}
       ${sollecito?`<button class="btn${bulk?"":" primary"}" id="pChase" title="Un messaggio per chi deve muoversi su queste, pronto da incollare">Copia sollecito <span class="kbd">s</span></button>`:""}
-      <button class="btn${bulk||sollecito?"":" primary"}" id="pRun" ${agentReady&&!runOut?"":"disabled"}
-        title="Lancia ${esc(runFlow)} solo su queste, e poi si ferma.${n>1?" Le analizza in background e torna con un digest delle proposte.":""}">▶ ${esc(runFlow)} su queste <span class="kbd">l</span></button>
+      <button class="btn${bulk||sollecito?"":" primary"}" id="pRun" ${agentReady&&!inLoop.length?"":"disabled"}
+        title="${inLoop.length?`${esc(inLoop.map(refOf).join(" "))} già in un loop aperto: toglile dalla scelta. `:""}Lancia ${esc(runFlow)} solo su queste, e poi si ferma.${n>1?" Le analizza in background e torna con un digest delle proposte.":""}">▶ ${esc(runFlow)} su queste <span class="kbd">l</span></button>
       <button class="btn" id="pClear">svuota <span class="kbd">esc</span></button></span>`;
   $("pClear").onclick=clearPicks;
   const go=$("pRun");
@@ -1046,11 +1051,15 @@ function emptyText(){
 }
 
 /* ---------- a row opened in place ---------- */
-const REQ_LABEL={analyze:"analisi",explain:"spiegazione",order:"ordine",
+const REQ_LABEL={run:"loop",analyze:"analisi",explain:"spiegazione",order:"ordine",
                  "issue-analyze":"analisi della issue",review:"review",close:"chiusura"};
 function requests(r){return r.requests||{};}
 const OUT_STATUS=["preparing","queued","taken","running"];
 function pending(r,kind){const q=requests(r)[kind];return q&&OUT_STATUS.includes(q.status)?q:null;}
+/* The open loop a row was launched in: the row waits for it, the others don't. */
+const loopOf=r=>pending(r,"run")||liveJobs().find(j=>{const q=j.request||{};
+  return (!q.repo||q.repo===r.repo)&&(q.ns||[]).includes(r.n);})||null;
+const loopTip=q=>`Già in un loop aperto dalle ${q.at||"?"}: si rilancia quando finisce`;
 const actKey=r=>(DESK==="issue"?"i":"p")+rk(r);
 /* The button's own state, from the ledger the SERVER keeps: a lock held in
    the page is lost on reload and in a second tab. */
@@ -1123,13 +1132,13 @@ function prKeys(r,s){
     out.push(`<button class="btn" data-act="skip" data-k="${k}" title="Sparisce dai filtri fino a domani">Salta a domani</button>`);
   }
   if(s&&s.step==="review"&&!s.sent&&!s.sending)
-    out.push(`<button class="btn primary" data-act="loop" data-k="${k}" ${agentReady&&cloneOf(r)?"":"disabled"} title="pr-loop solo su questa PR: la legge, ti propone cosa fare e al tuo via lo fa">▶ pr-loop su questa</button>`);
+    out.push(`<button class="btn primary" data-act="loop" data-k="${k}" ${agentReady&&cloneOf(r)&&!loopOf(r)?"":"disabled"} title="${loopOf(r)?esc(loopTip(loopOf(r))):"pr-loop solo su questa PR: la legge, ti propone cosa fare e al tuo via lo fa"}">▶ pr-loop su questa</button>`);
   if(!s){
     const exec=r.autorun==="A1"?{label:"▶ Merge",tip:"pr-loop riverifica i gate freschi e solo allora fa squash e delete branch."}
              :r.autorun==="A3"?{label:"▶ Riallinea",tip:"pr-loop riallinea il branch con la base, secondo le regole A3."}:null;
     if(exec)out.push(actionButton("aExec","order",exec.label,exec.tip,r,"primary",true));
     if((r.skill||{}).draft)out.push(actionButton("aSend","order","▶ Esegui la bozza","Registra l'ordine e avvia pr-loop una volta per questa bozza.",r,exec?"":"primary",true));
-    out.push(`<button class="btn" data-act="loop" data-k="${k}" ${agentReady&&cloneOf(r)?"":"disabled"} title="pr-loop solo su questa PR, poi si ferma">▶ pr-loop su questa</button>`);
+    out.push(`<button class="btn" data-act="loop" data-k="${k}" ${agentReady&&cloneOf(r)&&!loopOf(r)?"":"disabled"} title="${loopOf(r)?esc(loopTip(loopOf(r))):"pr-loop solo su questa PR, poi si ferma"}">▶ pr-loop su questa</button>`);
   }
   if(!r.summary)out.push(actionButton("aExplain","explain","Spiega","La PR non ha descrizione: il modello scrive una riga su cosa risolve.",r,""));
   if(r.action)out.push(`<button class="btn" data-copy-action="${k}" title="Ultima spiaggia: il testo pronto da incollare a mano">Copia ${r.action.kind==="command"?"comando":"prompt"}</button>`);
@@ -1171,7 +1180,7 @@ function issueOpen(r){
   const keys=[];
   if(s&&s.step==="close"&&!s.sent&&!s.sending)keys.push(`<button class="btn ok" data-act="close" data-k="${k}">Chiudi</button>`);
   if(s&&(s.sent||s.sending))keys.push(`<span class="note">${s.sent?"chiusa":"chiusura in invio…"}</span>`);
-  keys.push(`<button class="btn${s&&s.step==="claude"?" primary":""}" data-act="loop" data-k="${k}" ${agentReady&&cloneOf(r)?"":"disabled"} title="issue-loop solo su questa issue: la propone e, al tuo via, apre la PR">▶ issue-loop su questa</button>`);
+  keys.push(`<button class="btn${s&&s.step==="claude"?" primary":""}" data-act="loop" data-k="${k}" ${agentReady&&cloneOf(r)&&!loopOf(r)?"":"disabled"} title="${loopOf(r)?esc(loopTip(loopOf(r))):"issue-loop solo su questa issue: la propone e, al tuo via, apre la PR"}">▶ issue-loop su questa</button>`);
   if(r.url)keys.push(`<a class="btn" href="${esc(r.url)}" target="_blank" rel="noreferrer">${hostName()} ↗</a>`);
   const note=r.assignees.includes(meta.me)?"È tua: issue-loop la analizza e, al tuo via, la porta in un worktree."
     :r.assignees.length?"Nel workflow Softwell non si lavora su una issue di qualcun altro: chiedi prima."
@@ -1384,8 +1393,9 @@ async function sendClose(list,btn){
   }
 }
 async function doFlow(path,flow,note,extra){
-  const key="flow:"+flow;
-  flows[flow]={status:"queued"};       // the button says so before the 202
+  const ns=(extra&&(extra.ns||(extra.items||[]).map(i=>i.n)))||[];
+  const slot=flowKey(flow,ns),key="flow:"+slot;
+  flows[slot]={status:"queued"};       // the button says so before the 202
   startPending(key,flow);
   try{
     const d=await post(path,Object.assign({flow},extra||{}));
@@ -1393,18 +1403,17 @@ async function doFlow(path,flow,note,extra){
     const parts=d.runs||[d];
     const queued=parts.filter(p=>p.via==="chat");
     if(queued.length===parts.length){
-      flows[flow]={status:"queued",via:"chat"};
-      localFeed(`${flow}: in coda alla chat collegata — l'esito arriva in conversazione`);
-      render();return;
+      localFeed(`${flow}${ns.length?" "+ns.map(n=>"#"+n).join(" "):""}: ${parts.some(p=>p.created===false)?"già in corso nella":"in coda alla"} chat collegata — l'esito arriva in conversazione`);
+      await loadDesk(false);return;   // the ledger locks the rows, not the page
     }
     const ids=(d.jobs||parts.map(p=>p.job)).filter(Boolean);
     if(!ids.length)throw new Error("il server non ha creato il job");
-    flows[flow]={status:"running",job:ids[0]};
+    flows[slot]={status:"running",job:ids[0]};
     localFeed(note+(ids.length>1?` — ${ids.length} job, uno per repo`:""));
     render();
     await Promise.all(ids.map((id,i)=>waitJob(id,i?`${key}:${i}`:key,flow)));
-    delete flows[flow];
-  }catch(e){endPending(key);delete flows[flow];banner("errBox",esc(e.message),true);}
+    delete flows[slot];
+  }catch(e){endPending(key);delete flows[slot];banner("errBox",esc(e.message),true);}
   render();
 }
 /* Chosen rows mean: exactly these, in this order, and then stop — one loop
