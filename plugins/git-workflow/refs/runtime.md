@@ -104,9 +104,9 @@ Fable, fail-closed. Codex can load shared hooks on the tested desktop
 installation; the Skill matcher does not establish a native model gate.
 Native one-shot profiles select Codex models, and live chats follow host
 instructions. A PR's description may be rewritten when the change moved
-(`gh pr edit <n> --body-file <f>`); warn the user first when the rewrite
-would make existing review comments read as nonsense. Rewriting another
-author's description remains outside automatic actions.
+(`gw api repos/{repo}/pulls/<n> -X PATCH -f body="$(cat <f>)"`); warn the user
+first when the rewrite would make existing review comments read as nonsense.
+Rewriting another author's description remains outside automatic actions.
 
 The server is detached from the launching conversation. It reads provider
 cache, rows and job JSON files by itself; it never starts a model because a

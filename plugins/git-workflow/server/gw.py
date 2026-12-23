@@ -10,11 +10,22 @@ on any repository the user works in.
     gw whoami
     gw repo info                 host, provider, owner/repo, default branch
     gw repo default-branch
+    gw repo gate [BRANCH]...     who can land there, approvals and owners required
+    gw repo compare <base> <head>
+                                 the files between two commits, with their patch
+    gw repo file <path> --ref SHA|BRANCH
     gw pr list [--state open|closed|all] [--mine]
+    gw pr list --reviewed-by LOGIN [--limit N]
+    gw pr queue                  every open PR you are involved in, as the desk reads it
     gw pr view <n>
+    gw pr probe <n>              head, reviews, gate and checks, no text: what moved
+    gw pr snapshot <n>           the PR with its whole conversation, for an analysis
+    gw pr threads <n>            the inline threads, each comment with the id to answer
+    gw pr requests <n>           every review request, with its date
     gw pr reviews <n>
+    gw pr files <n>              the changed files, each with its patch
     gw pr diff <n> [--name-only]
-    gw issue list
+    gw issue list [--unseen]     --unseen: only those you never commented on
     gw issue view <n>
     gw collaborators             logins a review can be requested from
     gw label list                every label with its description
@@ -42,14 +53,19 @@ on any repository the user works in.
                  [--draft] [--label L]... [--assignee L]... [--reviewer L]...
                  [--milestone TITLE]
     gw pr edit <n> [--add-assignee L]... [--add-label L]... [--remove-label L]...
-               [--add-reviewer L]... [--milestone TITLE]
+               [--add-reviewer L]... [--remove-reviewer L]... [--milestone TITLE]
     gw pr close <n> (--body-file F | --body B) [--theirs]
-    gw pr comment <n> (--body-file F | --body B)
+    gw pr comment <n> (--body-file F | --body B) [--edit-last]
+    gw pr reply <n> <comment-id> (--body-file F | --body B)
     gw pr merge <n> [--squash] [--delete-branch]
     gw pr review <n> (--approve | --request-changes) --commit SHA [--body-file F | --body B]
     gw pr verified <n> --sha SHA [--label NAME]
     gw release set [--item N]... key=value...
     gw release done
+
+`--repo` goes before or after the verb. The read verbs exist so that a
+read-only job can be granted them one by one: `gw api` can write, and is
+never granted.
 
 `gw pr merge` reads the pull request back and reports the state of every
 issue its body closes, so the merge and its traceability are one answer.
@@ -101,6 +117,7 @@ Exit codes: 0 ok · 1 the service refused or the item does not exist ·
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -131,7 +148,65 @@ def cmd_repo_default_branch(p, repo, args):
     _out({"default_branch": p.default_branch(repo)})
 
 
+def cmd_repo_gate(p, repo, args):
+    branches = args.branches or [p.default_branch(repo)]
+    _out(p.gates(repo, p.whoami(), branches))
+
+
+def cmd_repo_compare(p, repo, args):
+    _out(p.compare(repo, args.base, args.head))
+
+
+def _text(text):
+    sys.stdout.write(text if text.endswith("\n") else text + "\n")
+
+
+def cmd_repo_file(p, repo, args):
+    _text(p.file_at(repo, args.path, args.ref))
+
+
+def cmd_pr_queue(p, repo, args):
+    me = p.whoami()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        queue, merges = pool.submit(p.queue, repo, me), pool.submit(p.mergestates, repo, me)
+        queue, merges = queue.result(), merges.result()
+    for row in queue["rows"]:
+        row["merge"] = row.get("merge") or merges.get(str(row["n"])) or "UNKNOWN"
+    _out(dict(queue, me=me))
+
+
+def cmd_pr_probe(p, repo, args):
+    probe = p.analysis_probe(repo, args.n)
+    if probe is None:
+        raise RuntimeError("no probe for #%s on %s: use gw pr snapshot" % (args.n, p.name))
+    _out(probe)
+
+
+def cmd_pr_snapshot(p, repo, args):
+    _out(p.pr_snapshot(repo, args.n))
+
+
+def cmd_pr_threads(p, repo, args):
+    snapshot = p.pr_snapshot(repo, args.n)
+    _out({"threads": snapshot["threads"],
+          "incomplete": [name for name in snapshot["incomplete"] if "thread" in name]})
+
+
+def cmd_pr_requests(p, repo, args):
+    _out(p.pr_requests(repo, args.n))
+
+
+def cmd_pr_files(p, repo, args):
+    _out(p.pr_files(repo, args.n, patch=True))
+
+
+def cmd_pr_reply(p, repo, args):
+    _out(p.thread_reply(repo, args.n, args.comment, _body(args)))
+
+
 def cmd_pr_list(p, repo, args):
+    if args.reviewed_by:
+        return _out(p.reviewed_by(repo, _logins(p, [args.reviewed_by])[0], args.limit))
     rows = p.pulls(repo, state=args.state)
     if args.mine:
         me = p.whoami()
@@ -152,14 +227,20 @@ def cmd_pr_diff(p, repo, args):
     if args.name_only:
         _out(diff_paths(diff))
     else:
-        sys.stdout.write(diff if diff.endswith("\n") else diff + "\n")
+        _text(diff)
 
 
 def cmd_issue_list(p, repo, args):
     result = p.issues(repo)
     if result.get("truncated"):
         raise RuntimeError("issue list is incomplete: the provider reached its page limit")
-    _out(result["rows"])
+    rows = result["rows"]
+    if args.unseen:
+        seen = p.issue_relations(repo, p.whoami())
+        if not seen["complete"]:
+            raise RuntimeError("the issues you commented on are more than the provider lists")
+        rows = [row for row in rows if row["n"] not in set(seen["commented"])]
+    _out(rows)
 
 
 def cmd_issue_view(p, repo, args):
@@ -208,6 +289,9 @@ def _apply(p, repo, n, args, pull, check=True):
         if check:
             _check_collaborators(p, repo, reviewers)
         p.add_reviewers(repo, n, reviewers)
+    dropped = _logins(p, getattr(args, "remove_reviewer", None))
+    if dropped:
+        p.remove_reviewers(repo, n, dropped)
 
 
 @contextmanager
@@ -233,7 +317,8 @@ def cmd_issue_edit(p, repo, args):
 
 
 def cmd_comment(p, repo, args):
-    _out(p.comment(repo, args.n, _body(args)))
+    write = p.comment_edit_last if getattr(args, "edit_last", False) else p.comment
+    _out(write(repo, args.n, _body(args)))
 
 
 def cmd_label_ensure(p, repo, args):
@@ -455,11 +540,24 @@ def build_parser():
     repo = sub.add_parser("repo").add_subparsers(dest="sub", required=True)
     repo.add_parser("info").set_defaults(run=cmd_repo_info)
     repo.add_parser("default-branch").set_defaults(run=cmd_repo_default_branch)
+    gate = repo.add_parser("gate", help="the merge gate of each branch (default: the default one)")
+    gate.add_argument("branches", nargs="*", metavar="BRANCH")
+    gate.set_defaults(run=cmd_repo_gate)
+    compare = repo.add_parser("compare", help="the files between two commits, with their patch")
+    compare.add_argument("base")
+    compare.add_argument("head")
+    compare.set_defaults(run=cmd_repo_compare)
+    rfile = repo.add_parser("file", help="a file's text at a commit or branch")
+    rfile.add_argument("path")
+    rfile.add_argument("--ref", required=True, metavar="SHA|BRANCH")
+    rfile.set_defaults(run=cmd_repo_file)
 
     pr = sub.add_parser("pr").add_subparsers(dest="sub", required=True)
     lst = pr.add_parser("list")
     lst.add_argument("--state", default="open", choices=("open", "closed", "all"))
     lst.add_argument("--mine", action="store_true", help="only the authenticated user's")
+    lst.add_argument("--reviewed-by", metavar="LOGIN", help="any state, last updated first")
+    lst.add_argument("--limit", type=int, default=60, metavar="N", help="with --reviewed-by")
     lst.set_defaults(run=cmd_pr_list)
     view = pr.add_parser("view")
     view.add_argument("n", type=int)
@@ -467,6 +565,16 @@ def build_parser():
     reviews = pr.add_parser("reviews")
     reviews.add_argument("n", type=int)
     reviews.set_defaults(run=cmd_pr_reviews)
+    pr.add_parser("queue", help="every open PR you are involved in").set_defaults(run=cmd_pr_queue)
+    for name, run, what in (
+            ("probe", cmd_pr_probe, "head, reviews, gate and checks, no text"),
+            ("snapshot", cmd_pr_snapshot, "the PR with its whole conversation"),
+            ("threads", cmd_pr_threads, "the inline threads, with the ids to answer"),
+            ("requests", cmd_pr_requests, "every review request, with its date"),
+            ("files", cmd_pr_files, "the changed files, each with its patch")):
+        read = pr.add_parser(name, help=what)
+        read.add_argument("n", type=int)
+        read.set_defaults(run=run)
     diff = pr.add_parser("diff")
     diff.add_argument("n", type=int)
     diff.add_argument("--name-only", action="store_true")
@@ -490,11 +598,19 @@ def build_parser():
     pedit.add_argument("--remove-label", action="append", metavar="NAME")
     pedit.add_argument("--milestone", metavar="TITLE")
     pedit.add_argument("--add-reviewer", action="append", metavar="LOGIN")
+    pedit.add_argument("--remove-reviewer", action="append", metavar="LOGIN")
     pedit.set_defaults(run=cmd_pr_edit)
     pcomment = pr.add_parser("comment")
     pcomment.add_argument("n", type=int)
     _body_args(pcomment)
+    pcomment.add_argument("--edit-last", action="store_true",
+                          help="rewrite your latest comment instead of adding one")
     pcomment.set_defaults(run=cmd_comment)
+    preply = pr.add_parser("reply", help="answer an inline comment inside its thread")
+    preply.add_argument("n", type=int)
+    preply.add_argument("comment", type=int, metavar="COMMENT-ID", help="from gw pr threads")
+    _body_args(preply)
+    preply.set_defaults(run=cmd_pr_reply)
 
     pmerge = pr.add_parser("merge", help="merge the PR and read back what it closed")
     pmerge.add_argument("n", type=int)
@@ -527,7 +643,9 @@ def build_parser():
     pverified.set_defaults(run=cmd_pr_verified)
 
     issue = sub.add_parser("issue").add_subparsers(dest="sub", required=True)
-    issue.add_parser("list").set_defaults(run=cmd_issue_list)
+    ilist = issue.add_parser("list")
+    ilist.add_argument("--unseen", action="store_true", help="only those you never commented on")
+    ilist.set_defaults(run=cmd_issue_list)
     iview = issue.add_parser("view")
     iview.add_argument("n", type=int)
     iview.set_defaults(run=cmd_issue_view)
@@ -615,7 +733,19 @@ def build_parser():
     api.add_argument("-F", "--raw-field", action="append", metavar="KEY=JSON",
                      help="value parsed as JSON: true, 12, [\"a\"]")
     api.set_defaults(run=cmd_api)
+    _repo_after_the_verb(sub)
     return parser
+
+
+def _repo_after_the_verb(sub):
+    """Accept --repo on every verb too. SUPPRESS keeps a verb without it from
+    overwriting the one given before the verb."""
+    for parser in sub.choices.values():
+        nested = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
+        if nested:
+            _repo_after_the_verb(nested[0])
+        else:
+            parser.add_argument("--repo", "-R", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
 
 def main(argv=None):

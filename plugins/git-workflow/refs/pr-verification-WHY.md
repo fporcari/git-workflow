@@ -165,15 +165,15 @@ Choose the state by consequence, not by how much you found:
   traced to this PR's own delta — `--request-changes`: cheap to fix, expensive
   to ship;
 - a correct change with a wide, documented, opt-out-able behaviour change — a
-  `--comment` with the question, not a block;
+  comment with the question, not a block;
 - a test-hygiene problem on correct production code — approve with the note.
   Blocking correct work over a fixture is disproportionate.
 
 ```bash
-gh pr review <n> --approve         --body-file <f>
-gh pr review <n> --request-changes --body-file <f>
-gh pr review <n> --comment         --body-file <f>
-gh pr view <n> --json reviewDecision,mergeStateStatus,reviews    # a body-file typo fails quietly
+gw pr review <n> --approve         --commit <head> --body-file <f>
+gw pr review <n> --request-changes --commit <head> --body-file <f>
+gw pr comment <n> --body-file <f>     # a question that is not a block
+gw pr view <n>                        # `decision`, `merge` and `reviews`, read back
 ```
 
 **Findings you will not fix here belong in an issue, not in a review body.** A
@@ -188,9 +188,8 @@ finds his request silently gone learns to stop trusting the queue. Comment sayin
 who was dropped, since when, and who has approved in his place.
 
 ```bash
-gh api repos/<owner/repo>/issues/<n>/timeline \
-  --jq '.[]|select(.event=="review_requested")|{at:.created_at,who:.requested_reviewer.login}'
-gh pr edit <n> --remove-reviewer <login>
+gw pr requests <n>                    # who was asked, when, by whom
+gw pr edit <n> --remove-reviewer <login>
 ```
 
 On a PR with no review at all, dropping the reviewer means the code goes in

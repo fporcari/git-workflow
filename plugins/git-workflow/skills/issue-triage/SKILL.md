@@ -27,11 +27,11 @@ return the structured result requested by the launch prompt.
 
 ## Step 0 — Scope
 
-- Date the session first: `date +%F`, `gh repo view --json name --jq .name`,
+- Date the session first: `date +%F`, `gw repo info`,
   then set `Issue triage · <repo> · <YYYY-MM-DD>` as the session title when
   the host exposes that capability (read the date from `date`, never from
   memory; leave a hand-written title alone).
-- Repo: the `origin` remote. Login: `gh api user --jq .login`.
+- Repo: the `origin` remote. Login: `gw whoami`.
 - **Scope is the whole repo, not my assigned issues** (`mine` restricts it).
 - **Batch: the 10 most recent open issues I have not analyzed yet** — no
   comment of mine, no PR referencing them, no remote branch matching
@@ -87,15 +87,12 @@ part that needs judgement and cannot be looked up:
 Otherwise collect it yourself:
 
 ```bash
-ME=$(gh api user --jq .login)
-gh issue list --state open --limit 300 \
-    --json number,title,labels,url,author,assignees,createdAt,comments \
-  | jq --arg me "$ME" '[.[] | select([.comments[].author.login] | index($me) | not)]
-      | sort_by(.createdAt) | reverse | .[:10]'
+gw issue list --unseen > /tmp/triage-issues.json   # newest first, never commented by you
+jq '[.[] | select((.prs // []) + (.prs_elsewhere // []) == [])] | .[:10]' /tmp/triage-issues.json
 git ls-remote --heads origin | sed 's|.*refs/heads/||' > /tmp/triage-branches.txt
 ```
 
-Drop what already has an open PR or a branch, refill to 10 by date. Then the
+Drop what already has a branch, refill to 10 by date. Then the
 same judgement steps the desk path leaves you — urgency, dependencies and
 resolution order (1–3 above), and the history of every numbered branch (4
 above) — plus the classification the desk's `type` would have given you:

@@ -11,7 +11,7 @@ report says what it says. Do not read the whole file to run a triage.
 
 ## Reading the queue
 
-**Do not loop over the PRs.** A per-PR `gh api` loop over a 48-PR queue is ~150
+**Do not loop over the PRs.** A per-PR call in a loop over a 48-PR queue is ~150
 sequential HTTP round trips and several minutes. The parallel GraphQL calls were
 measured at 5-7 seconds over that same queue and cross-checked row-for-row
 against the loop version: same rows, same last speakers. The loop is not a

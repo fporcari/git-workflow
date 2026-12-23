@@ -32,8 +32,9 @@ from urllib.parse import quote
 
 import gate as gatelib
 
-from .base import (Provider, REVIEW_STATES, brief_row, checks_state, detail_row,
-                   issue_row, link_row, logins, measure_code, milestone_order, milestone_row, review_row,
+from .base import (Provider, REVIEW_STATES, brief_row, checks_state, detail_row, file_row,
+                   issue_row, last_comment_of, link_row, login, logins,
+                   measure_code, milestone_order, milestone_row, review_row,
                    verification_result)
 
 GQL = Path(__file__).resolve().parents[1] / "gql"
@@ -405,9 +406,93 @@ class GitHubProvider(Provider):
     def pr_diff(self, repo, n):
         return _gh("pr", "diff", str(n), "--repo", repo)
 
-    def pr_files(self, repo, n):
-        return [{"path": f["filename"], "additions": f.get("additions"), "deletions": f.get("deletions")}
-                for f in self._rest("repos/%s/pulls/%s/files?per_page=100" % (repo, n), paginate=True)]
+    def pr_files(self, repo, n, patch=False):
+        return [file_row(f, patch) for f in
+                self._rest("repos/%s/pulls/%s/files?per_page=100" % (repo, n), paginate=True)]
+
+    def pr_snapshot(self, repo, n):
+        owner, name = repo.split("/", 1)
+        pr = _graphql("pr_analysis.graphql", owner=owner, name=name,
+                      number=n)["repository"]["pullRequest"]
+        if not pr:
+            raise RuntimeError("no PR %s in %s" % (n, repo))
+        cut = set()
+
+        def nodes(owner_node, key, label=None):
+            found = (owner_node or {}).get(key) or {}
+            if (found.get("pageInfo") or {}).get("hasNextPage"):
+                cut.add(label or key)
+            return [node for node in found.get("nodes") or [] if node]
+
+        def said(node, t="createdAt"):
+            return {"who": login(node.get("author")), "t": node.get(t),
+                    "body": node.get("bodyText") or "", "url": node.get("url")}
+
+        threads = []
+        for thread in nodes(pr, "reviewThreads", "threads"):
+            comments = nodes(thread, "comments", "thread comments")
+            first = comments[0] if comments else {}
+            threads.append({"resolved": thread.get("isResolved"), "path": first.get("path"),
+                            "line": first.get("line"),
+                            "comments": [dict(said(c), id=c.get("databaseId")) for c in comments]})
+        commit = ((nodes(pr, "commits") or [{}])[0].get("commit") or {})
+        rollup = commit.get("statusCheckRollup") or {}
+        return {
+            "n": pr["number"], "title": pr["title"], "body": pr.get("bodyText") or "",
+            "state": (pr.get("state") or "").lower(), "draft": pr["isDraft"],
+            "author": login(pr.get("author")),
+            "assignees": [a["login"] for a in nodes(pr, "assignees")],
+            "labels": [label["name"] for label in nodes(pr, "labels")],
+            "created": pr["createdAt"], "updated": pr["updatedAt"],
+            "base": {"ref": pr["baseRefName"], "sha": pr.get("baseRefOid")},
+            "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]},
+            "merge": pr["mergeStateStatus"], "decision": pr["reviewDecision"],
+            "req": [who.get("login") or who.get("slug") for who in
+                    (r.get("requestedReviewer") for r in nodes(pr, "reviewRequests", "req")) if who],
+            "url": pr["url"],
+            "reviews": [dict(said(r, "submittedAt"), state=r["state"],
+                             commit=(r.get("commit") or {}).get("oid"))
+                        for r in nodes(pr, "reviews")],
+            "comments": [said(c) for c in nodes(pr, "comments")],
+            "threads": threads,
+            "closes": [{"issue": i["number"], "title": i["title"], "body": i.get("bodyText") or "",
+                        "author": login(i.get("author")),
+                        "assignees": [a["login"] for a in nodes(i, "assignees", "issue assignees")],
+                        "url": i["url"]} for i in nodes(pr, "closingIssuesReferences", "closes")],
+            "checks": {"state": rollup.get("state"), "items": [
+                {"name": c.get("name") or c.get("context"), "status": c.get("status") or c.get("state"),
+                 "conclusion": c.get("conclusion"), "url": c.get("detailsUrl") or c.get("targetUrl")}
+                for c in nodes(rollup, "contexts", "checks")]},
+            "incomplete": sorted(cut),
+        }
+
+    def pr_requests(self, repo, n):
+        events = self._rest("repos/%s/issues/%s/timeline?per_page=100" % (repo, n), paginate=True)
+        return [{"who": (login(e.get("requested_reviewer"))
+                         or (e.get("requested_team") or {}).get("slug")),
+                 "t": e.get("created_at"), "by": login(e.get("review_requester") or e.get("actor"))}
+                for e in events if e.get("event") == "review_requested"]
+
+    def reviewed_by(self, repo, who, limit=60):
+        found = self._rest("search/issues", fields={
+            "q": "repo:%s is:pr reviewed-by:%s" % (repo, who),
+            "sort": "updated", "order": "desc", "per_page": min(limit, 100)})
+        return [{"n": pr["number"], "title": pr["title"],
+                 "state": "merged" if (pr.get("pull_request") or {}).get("merged_at") else pr["state"],
+                 "created": pr["created_at"][:10], "updated": pr["updated_at"]}
+                for pr in found["items"]]
+
+    COMPARE_FILES = 300      # the service lists no more, on any page
+
+    def compare(self, repo, base, head):
+        found = self._rest("repos/%s/compare/%s...%s"
+                           % (repo, quote(base, safe=""), quote(head, safe="")))
+        files = [file_row(f, patch=True) for f in found.get("files") or []]
+        return {"files": files, "incomplete": len(files) >= self.COMPARE_FILES}
+
+    def file_at(self, repo, path, ref):
+        return _gh("api", "repos/%s/contents/%s?ref=%s" % (repo, quote(path), quote(ref, safe="")),
+                   "-X", "GET", "-H", "Accept: application/vnd.github.raw+json")
 
     PASSED = ("success", "neutral", "skipped")
 
@@ -484,6 +569,10 @@ class GitHubProvider(Provider):
         self._rest("repos/%s/pulls/%s/requested_reviewers" % (repo, n), "POST",
                    body={"reviewers": list(who)})
 
+    def remove_reviewers(self, repo, n, who):
+        self._rest("repos/%s/pulls/%s/requested_reviewers" % (repo, n), "DELETE",
+                   body={"reviewers": list(who)})
+
     def merge(self, repo, n, method="merge", delete_branch=False):
         args = ["pr", "merge", str(n), "--repo", repo, "--%s" % method]
         if delete_branch:
@@ -493,6 +582,17 @@ class GitHubProvider(Provider):
 
     def comment(self, repo, n, body):
         made = self._rest("repos/%s/issues/%s/comments" % (repo, n), "POST", body={"body": body})
+        return {"url": made["html_url"]}
+
+    def comment_edit_last(self, repo, n, body):
+        last = last_comment_of(self._rest("repos/%s/issues/%s/comments?per_page=100" % (repo, n),
+                                          paginate=True), self.whoami())
+        made = self._rest("repos/%s/issues/comments/%s" % (repo, last), "PATCH", body={"body": body})
+        return {"url": made["html_url"]}
+
+    def thread_reply(self, repo, n, comment_id, body):
+        made = self._rest("repos/%s/pulls/%s/comments/%s/replies" % (repo, n, comment_id), "POST",
+                          body={"body": body})
         return {"url": made["html_url"]}
 
     def issue_close(self, repo, n, body):

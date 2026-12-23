@@ -23,14 +23,13 @@ import deskstate
 import safejson
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-# Broad `gh api` would permit writes, so every provider call stays explicit.
+# `gw api` and `gh` can write, so a read-only job gets gw's read verbs, by name.
 READ_TOOLS = (
-    "Bash(gh api graphql:*),Bash(gh pr diff:*),"
-    "Bash(gw whoami:*),Bash(gw repo:*),Bash(gw pr list:*),Bash(gw pr view:*),"
-    "Bash(gw pr reviews:*),Bash(gw pr diff:*),Bash(gw issue list:*),"
-    "Bash(gw issue view:*),Bash(gw collaborators:*),"
-    "Bash(gh api -X GET repos/*/compare/*:*),"
-    "Bash(gh api -X GET repos/*/contents/*:*),"
+    "Bash(gw whoami:*),Bash(gw repo:*),Bash(gw collaborators:*),Bash(gw checks:*),"
+    "Bash(gw pr list:*),Bash(gw pr queue:*),Bash(gw pr view:*),"
+    "Bash(gw pr probe:*),Bash(gw pr snapshot:*),Bash(gw pr threads:*),"
+    "Bash(gw pr requests:*),Bash(gw pr reviews:*),Bash(gw pr files:*),"
+    "Bash(gw pr diff:*),Bash(gw issue list:*),Bash(gw issue view:*),"
     "Bash(git cat-file:*),Bash(git show:*),Bash(git diff:*),Read,Grep,Glob,"
     "mcp__sourcerer__kb_ask,mcp__sourcerer__kb_find_skills,"
     "mcp__sourcerer__sem_ask_codebase,"
@@ -41,8 +40,7 @@ READ_TOOLS = (
     "mcp__sourcerer__code_get_module_source,"
     "mcp__sourcerer__code_get_usage_examples"
 )
-TRIAGE_TOOLS = (READ_TOOLS + ",Bash(gh issue view:*),Bash(git show:*),"
-                "Bash(git log:*)")
+TRIAGE_TOOLS = READ_TOOLS + ",Bash(git log:*)"
 # `--allowedTools` only ADDS auto-approvals: a host whose own settings allow
 # `gh` or `git` broadly would let a read-only job merge. These are denied
 # outright, whatever the host allows.
@@ -56,11 +54,15 @@ WRITE_TOOLS = (
     "Bash(gh api -X POST:*),Bash(gh api -X PATCH:*),Bash(gh api -X PUT:*),"
     "Bash(gh api -X DELETE:*),Bash(gh api --method:*),Bash(gh api -f:*),"
     "Bash(gh api -F:*),Bash(gh api --field:*),Bash(gh api --raw-field:*),"
-    "Bash(gh api --input:*),"
+    "Bash(gh api --input:*),Bash(gh api graphql:*),"
     "Bash(gw pr create:*),Bash(gw pr edit:*),Bash(gw pr comment:*),"
+    "Bash(gw pr reply:*),Bash(gw pr close:*),Bash(gw pr verified:*),"
+    "Bash(gw milestone ensure:*),Bash(gw milestone close:*),"
+    "Bash(gw release set:*),Bash(gw release done:*),"
     "Bash(gw issue create:*),Bash(gw issue edit:*),Bash(gw issue comment:*),"
     "Bash(gw issue close:*),"
     "Bash(gw pr merge:*),Bash(gw pr review:*),"
+    "Bash(gw --repo:*),Bash(gw -R:*),Bash(gw --provider:*),"
     "Bash(gw label:*),Bash(gw api -X POST:*),Bash(gw api -X PATCH:*),"
     "Bash(gw api -X PUT:*),Bash(gw api -X DELETE:*),Bash(gw api --method:*),"
     "Bash(gw api -f:*),Bash(gw api --field:*),"
@@ -221,7 +223,7 @@ def _tool_progress(name, inputs):
     stage = ("testing" if any(word in lowered for word in
                               ("pytest", "unittest", "test", "ruff", "lint"))
              else "inspecting" if name in ("Read", "Grep", "Glob") or
-             lowered.startswith(("gh ", "git ", "rg ", "sed ", "cat "))
+             lowered.startswith(("gh ", "gw ", "git ", "rg ", "sed ", "cat "))
              else "working")
     return {"stage": stage, "detail": label}
 
@@ -926,7 +928,7 @@ def explain_pr(repo, n, me, cwd, agent="auto", what_key=None):
     prompt = (
         "Explain in one Italian sentence what PR #%s of %s is for. The desk has "
         "already established that its body is empty: read the linked issue and "
-        "only the diff file names, never the diff contents. Work through gh "
+        "only the diff file names, never the diff contents. Work through gw "
         "read-only. Return exactly {\"n\": %s, \"what\": \"...\"}."
         % (n, repo, n))
     parser = lambda selected, stdout, output: parse_structured(  # noqa: E731

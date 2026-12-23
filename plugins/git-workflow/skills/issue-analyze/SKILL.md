@@ -18,7 +18,7 @@ Input: an issue number, a repo, and (when the caller knows it) the type.
 ## 1 · Gather
 
 ```bash
-gh issue view <n> --repo <owner/repo> --json title,body,author,labels,assignees,createdAt,updatedAt,comments
+gw issue view <n> --repo <owner/repo>
 ```
 
 Comments matter: "cannot reproduce", failed previous PRs and reassignments

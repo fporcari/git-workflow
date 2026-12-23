@@ -32,8 +32,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
-from .base import (Provider, REVIEW_STATES, brief_row, checks_state, closes_from_body,
-                   decision_from, detail_row, issue_row, link_row, login, logins, measure_code, milestone_order,
+from .base import (Provider, REVIEW_STATES, brief_row, checks_state, closes_from_body, diff_patches,
+                   decision_from, detail_row, file_row, issue_row, last_comment_of,
+                   link_row, login, logins, measure_code, milestone_order,
                    milestone_row, refs_from_body, review_row,
                    verification_result)
 
@@ -348,9 +349,71 @@ class ForgejoProvider(Provider):
     def pr_diff(self, repo, n):
         return self._get_text("/repos/%s/pulls/%s.diff" % (repo, n))
 
-    def pr_files(self, repo, n):
-        return [{"path": f["filename"], "additions": f.get("additions"), "deletions": f.get("deletions")}
-                for f in self._get_all("/repos/%s/pulls/%s/files" % (repo, n))]
+    def pr_files(self, repo, n, patch=False):
+        rows = [file_row(f, patch) for f in self._get_all("/repos/%s/pulls/%s/files" % (repo, n))]
+        if patch:
+            patches = diff_patches(self.pr_diff(repo, n))
+            for row in rows:
+                row["patch"] = patches.get(row["path"])
+        return rows
+
+    def pr_snapshot(self, repo, n):
+        """Several reads where GitHub takes one: the review comments hang off
+        each review, and come back as threads by the line they sit on."""
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            pull = pool.submit(self._get, "/repos/%s/pulls/%s" % (repo, n))
+            reviews = pool.submit(self._get_all, "/repos/%s/pulls/%s/reviews" % (repo, n))
+            comments = pool.submit(self._get, "/repos/%s/issues/%s/comments" % (repo, n))
+            pr, revs, comments = pull.result(), reviews.result(), comments.result() or []
+            inline = list(pool.map(
+                lambda r: self._get("/repos/%s/pulls/%s/reviews/%s/comments" % (repo, n, r["id"])) or [],
+                [r for r in revs if r.get("comments_count")]))
+            closes = closes_from_body(pr.get("body"))
+            issues = list(pool.map(
+                lambda c: self.issue_detail(c.get("repo") or repo, c["issue"]), closes))
+            checks = pool.submit(self.checks, repo, pr["head"]["sha"]).result()
+
+        def said(item, t="created_at"):
+            return {"who": login(item.get("user")), "t": item.get(t),
+                    "body": item.get("body") or "", "url": item.get("html_url")}
+
+        threads = {}
+        for c in sorted((c for page in inline for c in page), key=lambda c: c.get("created_at") or ""):
+            line = c.get("position") or c.get("original_position")
+            thread = threads.setdefault((c.get("path"), line), {
+                "resolved": None, "path": c.get("path"), "line": line, "comments": []})
+            if "resolver" in c:
+                thread["resolved"] = bool(thread["resolved"] or c["resolver"])
+            thread["comments"].append(dict(said(c), id=c.get("id")))
+        detail = detail_row(pr, self._reviews(revs), self._merge(pr), closes)
+        keep = ("n", "title", "body", "state", "draft", "author", "assignees", "labels",
+                "base", "head", "merge", "decision", "url")
+        return dict({key: detail[key] for key in keep}, **{
+            "created": pr.get("created_at"), "updated": pr.get("updated_at"),
+            "req": _pending_req(pr, revs),
+            "reviews": [dict(said(r, "submitted_at"), state=state, commit=r.get("commit_id"))
+                        for r, state in ((r, _review_state(r)) for r in revs)
+                        if state in REVIEW_STATES],
+            "comments": [said(c) for c in comments],
+            "threads": list(threads.values()),
+            "closes": [{"issue": i["n"], "title": i["title"], "body": i["body"],
+                        "author": i["author"], "assignees": i["assignees"], "url": i["url"]}
+                       for i in issues],
+            "checks": {"state": checks["state"], "items": [
+                {"name": name, "status": state, "conclusion": None, "url": None}
+                for state, key in (("failure", "failing"), ("pending", "pending"))
+                for name in checks[key]]},
+            "incomplete": [],
+        })
+
+    def pr_requests(self, repo, n):
+        return [{"who": login(e.get("assignee")), "t": e.get("created_at"), "by": login(e.get("user"))}
+                for e in self._get_all("/repos/%s/issues/%s/timeline" % (repo, n))
+                if e.get("type") == "review_request" and not e.get("removed_assignee")]
+
+    def file_at(self, repo, path, ref):
+        return self._get_text("/repos/%s/raw/%s?ref=%s"
+                              % (repo, urllib.parse.quote(path), urllib.parse.quote(ref, safe="")))
 
     def checks(self, repo, ref):
         """The latest status of each context. A `warning` did not fail."""
@@ -446,6 +509,9 @@ class ForgejoProvider(Provider):
     def add_reviewers(self, repo, n, who):
         self._send("POST", "/repos/%s/pulls/%s/requested_reviewers" % (repo, n), {"reviewers": list(who)})
 
+    def remove_reviewers(self, repo, n, who):
+        self._send("DELETE", "/repos/%s/pulls/%s/requested_reviewers" % (repo, n), {"reviewers": list(who)})
+
     def merge(self, repo, n, method="merge", delete_branch=False):
         self._send("POST", "/repos/%s/pulls/%s/merge" % (repo, n),
                    {"Do": method, "delete_branch_after_merge": bool(delete_branch)})
@@ -453,6 +519,11 @@ class ForgejoProvider(Provider):
 
     def comment(self, repo, n, body):
         made = self._send("POST", "/repos/%s/issues/%s/comments" % (repo, n), {"body": body})
+        return {"url": made["html_url"]}
+
+    def comment_edit_last(self, repo, n, body):
+        last = last_comment_of(self._get("/repos/%s/issues/%s/comments" % (repo, n)), self.whoami())
+        made = self._send("PATCH", "/repos/%s/issues/comments/%s" % (repo, last), {"body": body})
         return {"url": made["html_url"]}
 
     def issue_close(self, repo, n, body):

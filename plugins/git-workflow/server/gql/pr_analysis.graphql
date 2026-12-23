@@ -1,8 +1,8 @@
 query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
-      number title bodyText createdAt updatedAt url
-      isDraft baseRefName headRefName headRefOid mergeStateStatus reviewDecision
+      number title bodyText createdAt updatedAt url state
+      isDraft baseRefName baseRefOid headRefName headRefOid mergeStateStatus reviewDecision
       author{login}
       labels(first:100){pageInfo{hasNextPage} nodes{name}}
       assignees(first:20){pageInfo{hasNextPage} nodes{login}}
@@ -17,7 +17,7 @@ query($owner:String!,$name:String!,$number:Int!){
       }
       reviews(first:100){
         totalCount pageInfo{hasNextPage}
-        nodes{author{login} state bodyText submittedAt commit{oid}}
+        nodes{author{login} state bodyText submittedAt url commit{oid}}
       }
       comments(first:100){
         totalCount pageInfo{hasNextPage}
@@ -29,7 +29,7 @@ query($owner:String!,$name:String!,$number:Int!){
           isResolved
           comments(first:100){
             totalCount pageInfo{hasNextPage}
-            nodes{author{login} bodyText createdAt path line url}
+            nodes{databaseId author{login} bodyText createdAt path line url}
           }
         }
       }
