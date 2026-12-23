@@ -197,8 +197,8 @@ the desk, and again from the choice.
 
 | skill | what it does |
 |---|---|
-| **`release-cluster`** | The next release's milestone, or a tester's batch after a demo (`127,129 pr=136`, which enter the milestone), shipped to the trial instance within a day, in one or two release groups. The items are analysed in parallel into a table ordered on code files only; the shipping path (deploy trigger, branch protection, database upgrades, seeds, help docs, tester page) is asked up front and may be kept in the repository's CLAUDE.md under `## Shipping`; one session per item works from the default branch and never pushes; the coordinator checks each lane, then pushes it and opens its PR in the milestone, so an open PR there is a checked one; `release` lands them, and the coordinator follows the deploy, refreshes a dedicated database, dry-runs the docs sync, and finds a code marker on the live site before the tester page says *Da provare*. A page keeper, a session of its own, watches the tester's page, answers the tester, turns observations into notes or issues, and writes item status only on the coordinator's word. |
-| **`release`** | Lands a release on the default branch. What goes in is the user's word: the open PRs of the release's milestone, plus any PR labelled `release`. They are merged into a fresh `release_<ddmmyyHHMM>` branch (generated files rebuilt, prose conflicts shown before they are resolved), the tests run, one PR goes to the default branch and lands with a merge commit on a go-ahead. The milestone is then closed under the release's name, with what did not ship carried to a new one of the old title, and the testing round is opened on the testers' page: one entry per issue shipped, *In rilascio* until the site check. |
+| **`release-cluster`** | The next release's milestone, or a tester's batch after a demo (`127,129 pr=136`, which enter the milestone), shipped to the trial instance within a day, in one or two release groups. The items are analysed in parallel into a table ordered on code files only; the shipping path (deploy trigger, branch protection, database upgrades, seeds, help docs, tester page) is asked up front and may be kept in the repository's CLAUDE.md under `## Shipping`; one session per item works from the default branch and never pushes; the coordinator checks each lane, then pushes it and opens its PR in the milestone, so an open PR there is a checked one; `release` lands them, and the coordinator follows the deploy, refreshes a dedicated database, dry-runs the docs sync, and finds a code marker on the live site before the tester page says *Da provare*. The cluster lives in a ledger (`gw release show`), so a compacted chat or another session goes on from there, and each PR is checked against the rest of the release the moment it opens. A page keeper, a session of its own, watches the tester's page, answers the tester, turns observations into notes or issues, and writes item status only on the coordinator's word. |
+| **`release`** | Lands a release on the default branch. What goes in is the user's word: the open PRs of the release's milestone, plus any PR labelled `release`. They are merged into a fresh `release_<ddmmyyHHMM>` branch (generated files rebuilt, prose conflicts shown before they are resolved), the tests run, one PR goes to the default branch and lands with a merge commit on a go-ahead. The milestone is then closed under the release's name, with what did not ship carried to a new one of the old title, and the testing round is opened on the testers' page: one entry per issue shipped, *In rilascio* until the site check, which the skill makes itself. `gw release plan` computes what goes in, what stays out and which PRs will conflict; `gw release status` catches a commit pushed after the build, so no PR is closed as shipped with work left behind. A PR still marked `needs-verification` ships, and its check is an entry for the tester. A broken site has a written way back. |
 
 ### Prepare overnight — read-only
 
@@ -430,6 +430,29 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## A release that remembers — 0.79.0
+
+`gw release` is the release as a computation and a file. `plan` reads the
+milestone and the label, says what is in, out or his to decide, and merges the
+heads in memory in the order of the build: a conflict is known by file, kind
+and the other PR when the PR opens, not on the shipping day. `status` compares
+what was built with what the PRs hold now. A PR that received a commit after
+the build used to stay open after the merge and be closed by hand as shipped:
+now it stays open, with the missing commits named. `set`, `show` and `done`
+keep the ledger, so `release` and `release-cluster` pick up where a chat
+stopped. `gw checks` reads the checks of a PR or a commit on both services.
+
+`needs-verification` no longer weighs on a release: the PR ships and the
+tester gets an entry that says what to verify.
+
+`refs/shipping.md` is what follows the merge, for both skills: the deploy, the
+marker on the live site, the testers' entries turned to *Da provare*, and what
+to do when the site is broken, with what a revert does not undo. `release`
+alone used to stop at the merge. It now also builds in
+`.claude/worktrees/`, realigns the branch a repository says follows the
+default one, and refreshes the Regia. An issue of a milestone takes the PR
+`issue-loop` opens into it.
 
 ## Two loops of the same kind — 0.78.0
 

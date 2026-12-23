@@ -12,7 +12,7 @@ import os
 import time
 from pathlib import Path
 
-from .base import Provider, closes_from_body, measure_code, milestone_order
+from .base import Provider, checks_state, closes_from_body, measure_code, milestone_order
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
@@ -153,6 +153,9 @@ class FixtureProvider(Provider):
     def pr_reviews(self, repo, n):
         return self.pr_detail(repo, n)["reviews"]
 
+    def checks(self, repo, ref):
+        return (self.data.get("checks") or {}).get(ref) or checks_state([])
+
     def pr_files(self, repo, n):
         row = next((r for r in self._d(repo)["rows"] if r["n"] == n), {})
         if "files" not in row:
@@ -175,7 +178,8 @@ class FixtureProvider(Provider):
         return {"n": n, "title": row["title"], "body": "", "state": row.get("state") or "open",
                 "author": row["author"], "assignees": row.get("assignees") or [],
                 "labels": row.get("labels") or [], "created": row["created"],
-                "updated": row.get("updated"), "url": row.get("url"), "comments": []}
+                "updated": row.get("updated"), "url": row.get("url"),
+                "milestone": row.get("milestone"), "comments": []}
 
     # ---- writes (gw): applied to the in-memory payload, so a verb that
     # creates and then reads back sees what it made; nothing is persisted.

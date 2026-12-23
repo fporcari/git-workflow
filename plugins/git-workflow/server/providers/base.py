@@ -24,13 +24,15 @@ PR detail:
     n, title, body, state (open|closed|merged), draft, author, assignees,
     labels, created, updated, base {ref, sha}, head {ref, sha},
     merge (CLEAN|DIRTY|BLOCKED|UNSTABLE|BEHIND|UNKNOWN),
+    merge_commit (None until merged),
     decision (derived from the reviews, see decision_from),
     req [logins], reviews [{who, state, on, commit, has_text}],
-    closes [{issue, source}] (source: provider|body), comments (int), url
+    closes [{issue, source}] (source: provider|body), milestone (title or None),
+    comments (int), url
 
 Issue detail:
     n, title, body, state, author, assignees, labels, created, updated, url,
-    comments [{who, t, body}]
+    milestone (title or None), comments [{who, t, body}]
 
 Writes (gw issue create / pr create / edit / comment / review, label ensure)
 return {n, url} for a new item, {url} for a comment or a review; labels, assignees and reviewers
@@ -221,6 +223,11 @@ class Provider:
         """[{path, additions, deletions}], one per changed file."""
         raise NotImplementedError
 
+    def checks(self, repo, ref):
+        """The checks on a commit: {"state": success|failure|pending|None,
+        "failing": [names], "pending": [names]}; None when it has none."""
+        raise NotImplementedError
+
     def issue_detail(self, repo, n):
         """One issue with its comments, the shape documented at the top."""
         raise NotImplementedError
@@ -350,6 +357,20 @@ def milestone_row(milestone, key):
             "due": (milestone.get("due_on") or "")[:10] or None}
 
 
+def checks_state(outcomes):
+    """checks() from (name, outcome) pairs, the outcome already one of
+    success, failure and pending."""
+    named = {want: sorted({name for name, got in outcomes if got == want})
+             for want in ("failure", "pending")}
+    state = ("failure" if named["failure"] else "pending" if named["pending"]
+             else "success" if outcomes else None)
+    return {"state": state, "failing": named["failure"], "pending": named["pending"]}
+
+
+def milestone_title(item):
+    return (item.get("milestone") or {}).get("title")
+
+
 def milestone_order(rows):
     return sorted(rows, key=lambda m: (m["due"] is None, m["due"] or "", m["id"]))
 
@@ -365,6 +386,7 @@ def brief_row(pr):
         "labels": [label["name"] for label in pr.get("labels") or []],
         "assignees": logins(pr.get("assignees")),
         "req": logins(pr.get("requested_reviewers")),
+        "milestone": milestone_title(pr),
         "url": pr.get("html_url"),
     }
 
@@ -379,6 +401,7 @@ def detail_row(pr, reviews, merge, closes):
         "base": {"ref": pr["base"]["ref"], "sha": pr["base"]["sha"]},
         "head": {"ref": pr["head"]["ref"], "sha": pr["head"]["sha"]},
         "merge": merge,
+        "merge_commit": pr.get("merge_commit_sha") if pr.get("merged") else None,
         "decision": decision_from(reviews, brief["req"]),
         "reviews": reviews,
         "closes": closes,
@@ -401,7 +424,7 @@ def issue_row(issue, comments):
         "assignees": logins(issue.get("assignees")),
         "labels": [label["name"] for label in issue.get("labels") or []],
         "created": issue.get("created_at"), "updated": issue.get("updated_at"),
-        "url": issue.get("html_url"),
+        "url": issue.get("html_url"), "milestone": milestone_title(issue),
         "comments": [{"who": login(c.get("user")), "t": c.get("created_at"),
                       "body": c.get("body") or ""} for c in comments],
     }

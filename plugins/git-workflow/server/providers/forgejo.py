@@ -32,8 +32,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
-from .base import (Provider, REVIEW_STATES, brief_row, closes_from_body, decision_from, detail_row,
-                   issue_row, link_row, login, logins, measure_code, milestone_order,
+from .base import (Provider, REVIEW_STATES, brief_row, checks_state, closes_from_body,
+                   decision_from, detail_row, issue_row, link_row, login, logins, measure_code, milestone_order,
                    milestone_row, refs_from_body, review_row,
                    verification_result)
 
@@ -351,6 +351,13 @@ class ForgejoProvider(Provider):
     def pr_files(self, repo, n):
         return [{"path": f["filename"], "additions": f.get("additions"), "deletions": f.get("deletions")}
                 for f in self._get_all("/repos/%s/pulls/%s/files" % (repo, n))]
+
+    def checks(self, repo, ref):
+        """The latest status of each context. A `warning` did not fail."""
+        found = self._get("/repos/%s/commits/%s/status" % (repo, urllib.parse.quote(ref, safe=""))) or {}
+        return checks_state([(row["context"], {"success": "success", "warning": "success",
+                                               "skipped": "success", "pending": "pending"}
+                              .get(row["status"], "failure")) for row in found.get("statuses") or []])
 
     def issue_detail(self, repo, n):
         return issue_row(self._get("/repos/%s/issues/%s" % (repo, n)),

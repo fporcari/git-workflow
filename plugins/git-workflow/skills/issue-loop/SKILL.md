@@ -286,7 +286,8 @@ Every fix agent runs one worktree of its own, under
 worth believing, the push and PR rules to hand the agent verbatim. That file
 is the protocol; hand the agent the analyst's verdict verbatim with it.
 
-One accepted issue = one PR.
+One accepted issue = one PR, in the issue's milestone when it has one
+(worktree-traps.md, *Pushing and opening the PR*).
 
 Then loop: back to Step 1 with the next batch, unless he has said stop.
 

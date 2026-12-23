@@ -531,7 +531,7 @@ EXPECTED = {
         {"who": "bob", "state": "CHANGES_REQUESTED", "on": "2026-09-08", "commit": "0" * 40, "has_text": True},
         {"who": "bob", "state": "APPROVED", "on": "2026-09-08", "commit": "h" * 40, "has_text": False},
     ],
-    "comments": 3, "url": "https://x/acme/widgets/pull/12",
+    "comments": 3, "url": "https://x/acme/widgets/pull/12", "milestone": None, "merge_commit": None,
 }
 
 

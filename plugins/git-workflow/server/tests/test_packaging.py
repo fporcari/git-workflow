@@ -258,8 +258,11 @@ class Packaging(unittest.TestCase):
         self.assertLess(skill.index("## 6 · Verify on the live site"),
                         skill.index("## 7 · The tester page"))
         self.assertIn("**Da provare** only after step 6", skill)
-        self.assertIn("A green CI is not a\n   deploy", skill)
-        self.assertIn("Dry-run the sync first", skill)
+        shipping = (PLUGIN / "refs" / "shipping.md").read_text()
+        self.assertIn("a green CI is not a deploy", shipping)
+        self.assertIn("dry-run the sync first", shipping)
+        self.assertLess(shipping.index("## 1 · The marker"), shipping.index("## 2 · The deploy"))
+        self.assertIn("refs/shipping.md", skill)
         self.assertIn("**never push, never open a PR, never merge**", skill)
         self.assertIn("<PLUGIN_ROOT>/refs/worktree-traps.md", skill)
         self.assertIn("<repo>/.claude/worktrees/", skill)
@@ -287,9 +290,9 @@ class Packaging(unittest.TestCase):
         self.assertLess(cluster.index("never push it as is"), cluster.index('git push -u origin "${lane}"'))
         self.assertIn('--milestone "<title of the milestone>"', cluster)
         self.assertIn("skills/release/SKILL.md` on the milestone", cluster)
-        self.assertLess(release.index('gw milestone view "<title>"'), release.index("## 2. The branch"))
+        self.assertLess(release.index('gw release plan'), release.index("## 2. The branch"))
         self.assertIn("the open PRs of the milestone", release)
-        self.assertIn("rows labelled `release`", release)
+        self.assertIn("those labelled `release`", release)
         self.assertLess(release.index("gw pr merge <release> --delete-branch"),
                         release.index('gw milestone close "<title>" --rename "$name" --carry'))
         self.assertLess(release.index("## 5. The merge"), release.index("## 6. The testing round"))
@@ -297,6 +300,31 @@ class Packaging(unittest.TestCase):
         self.assertIn("Show\n  him the drafts", release)
         self.assertIn("*6. The testing\nround*", desk)
         self.assertIn("## The release cycle the pages serve", desk)
+
+    def test_a_release_drops_no_commit_and_ends_on_the_live_site(self):
+        """A commit pushed after the build must not be closed as shipped; the
+        label for a verification never holds a release, the tester does it;
+        and the merge is not the end: site check, way back, one ledger."""
+        release = (PLUGIN / "skills" / "release" / "SKILL.md").read_text()
+        cluster = (PLUGIN / "skills" / "release-cluster" / "SKILL.md").read_text()
+        shipping = (PLUGIN / "refs" / "shipping.md").read_text()
+        flat = " ".join(release.split())
+        merge = release.index("gw pr merge <release> --delete-branch")
+        self.assertLess(release.index("gw release status"), merge)
+        self.assertLess(merge, release.rindex("gw release status"))
+        self.assertIn("it got a commit after the build. **Never close it**", flat)
+        self.assertIn("Never hold a release for that label", flat)
+        self.assertNotIn("<scratch>", release)
+        self.assertNotIn("git restore", release)
+        self.assertLess(release.index("## 6. The testing round"), release.index("## 7. Live"))
+        self.assertIn("revert -m 1", shipping)
+        for skill in (release, cluster):
+            self.assertIn("refs/shipping.md", skill)
+            self.assertIn("gw release show", skill)
+            self.assertIn("gw release done", skill)
+        self.assertIn("never retried, never asked\n  one by one", cluster)
+        traps = (PLUGIN / "refs" / "worktree-traps.md").read_text()
+        self.assertIn('--milestone "<title>"', traps)
 
     def test_the_project_desk_templates_stay_project_neutral(self):
         """A string of one project left in a template reaches every other

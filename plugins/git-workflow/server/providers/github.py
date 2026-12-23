@@ -32,8 +32,8 @@ from urllib.parse import quote
 
 import gate as gatelib
 
-from .base import (Provider, REVIEW_STATES, brief_row, detail_row, issue_row, link_row, logins,
-                   measure_code, milestone_order, milestone_row, review_row,
+from .base import (Provider, REVIEW_STATES, brief_row, checks_state, detail_row,
+                   issue_row, link_row, logins, measure_code, milestone_order, milestone_row, review_row,
                    verification_result)
 
 GQL = Path(__file__).resolve().parents[1] / "gql"
@@ -408,6 +408,18 @@ class GitHubProvider(Provider):
     def pr_files(self, repo, n):
         return [{"path": f["filename"], "additions": f.get("additions"), "deletions": f.get("deletions")}
                 for f in self._rest("repos/%s/pulls/%s/files?per_page=100" % (repo, n), paginate=True)]
+
+    PASSED = ("success", "neutral", "skipped")
+
+    def checks(self, repo, ref):
+        ref = quote(ref, safe="")
+        runs = self._rest("repos/%s/commits/%s/check-runs?per_page=100" % (repo, ref))["check_runs"]
+        statuses = self._rest("repos/%s/commits/%s/status?per_page=100" % (repo, ref))["statuses"]
+        return checks_state(
+            [(run["name"], "pending" if run["status"] != "completed"
+              else "success" if run["conclusion"] in self.PASSED else "failure") for run in runs]
+            + [(row["context"], {"success": "success", "pending": "pending"}.get(row["state"], "failure"))
+               for row in statuses])
 
     def issue_detail(self, repo, n):
         return issue_row(self._rest("repos/%s/issues/%s" % (repo, n)),

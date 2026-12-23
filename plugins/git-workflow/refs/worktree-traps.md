@@ -68,6 +68,11 @@ gw pr create --title "<title>" --body-file <f> --head <branch> [--draft] \
   --assignee @me [--reviewer <login>] --label needs-verification
 ```
 
+**An issue in a milestone takes its PR there.** `gw issue view <n>` says
+`milestone`: when it names an open one, pass `--milestone "<title>"` to `gw pr
+create`. The next release is that milestone, and a PR outside it is one the
+release does not find.
+
 `gw` has no verb that rewrites a PR body: a review is answered with
 `gw pr comment <n> --body-file <f>`, never by editing the description.
 

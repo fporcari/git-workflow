@@ -59,6 +59,22 @@ release finds them.
 An issue of the milestone that an open PR of the milestone already closes is
 not an item: the PR is.
 
+## The ledger
+
+A cluster outlives its chat: it is compacted, or he goes on from another one.
+What the coordinator knows is in `gw release show`, written as it happens:
+
+```sh
+gw release set milestone="<title>" step=lanes
+gw release set --item <n> status=running session=<id> branch=lane/<n>-<slug> base=<sha> group=1
+gw release set --item <n> status=reported tip=<sha>      # then checked; then pr, with pr=<pr>
+```
+
+An item's `status` is `planned`, `running`, `reported`, `checked`, `pr`, `in`,
+`out`, `live` or `closed`; `note` is one line. **Read it first**, at the
+invocation and after every compaction: an item already there goes on from its
+status, and a lane that is running is never started twice.
+
 ## 1 · Plan
 
 One read-only analysis per item, in background (runtime.md, *Background
@@ -66,6 +82,10 @@ delegation*), at most four running at once, on `opus`:
 `<PLUGIN_ROOT>/skills/issue-analyze/SKILL.md` for an issue,
 `<PLUGIN_ROOT>/skills/pr-analyze/SKILL.md` for a PR. Ask each for file- and
 function-level touches. Do not poll; they come back by themselves.
+
+An analysis already bought is not bought again: the desk or a nightwork may
+have read the issue. `issue-analyze` *6 · Reuse contract for callers* says
+when its record stands; name the ones reused.
 
 When the last is back, print the plan as a table, as text:
 
@@ -183,10 +203,18 @@ gw pr create --title "<title>" --head "${lane}" --assignee @me \
 The body: what changed and where to look, `Fixes #<n>`, the test that was
 run, and `On top of #<pr>` for a lane with a predecessor. In English, no
 tool attribution. The plan's go-ahead (step 1) covers these pushes: a branch
-and a PR on the default base, nothing lands. A PR the forge marks in
-conflict with the default branch is not a reason to stop: shared documents
-are resolved when `release` builds the branch, and a conflict on code means
-the order was wrong, so tell him.
+and a PR on the default base, nothing lands.
+
+Then read what this PR does to the release, now and not on the shipping day:
+
+```sh
+gw release plan --milestone "<title>"
+```
+
+A conflict of kind `prose` or `generated` is not a reason to stop: `release`
+resolves it when it builds the branch. One on `code` means the order was
+wrong: tell him which two PRs and which file, and have the lane that came
+second realign on the first while its session still knows the work.
 
 Then start the next lane in the chain.
 
@@ -196,7 +224,8 @@ unquoted `$files`, and reads `$c:refs` as a modifier.
 ## 5 · Ship
 
 1. **The release.** When every lane of the group has its PR, follow
-   `<PLUGIN_ROOT>/skills/release/SKILL.md` on the milestone, steps 1 to 3:
+   `<PLUGIN_ROOT>/skills/release/SKILL.md` on the milestone, steps 1 to 3
+   (the ledger's `lanes` step is this cluster, not a release to resume):
    it merges the milestone's PRs into a fresh release branch, resolves the
    shared documents, rebuilds what is generated and runs the tests; a red
    one waits for his word, next to whether it already fails on the default
@@ -208,27 +237,15 @@ unquoted `$files`, and reads `$c:refs` as a modifier.
    the merge commit he pushes. A push is his go-ahead each time. The
    milestone is closed under the release's name there, and what did not
    ship is carried to a fresh one with the old title.
-4. **Deploy.** Follow its run to the end with one blocking watch or a wait
-   on the run's status, never a loop of short sleeps. A green CI is not a
-   deploy, and a run "in progress" is not a success. A failed run: read the
-   log, say whether it is transient, re-run once on his word.
-5. **Database**, when the deploy does not upgrade it: migrate and refresh on
-   the dedicated database of step 2, never the default one. Then the seeds,
-   at their hour.
-6. **Help docs.** Dry-run the sync first and show him every deletion. A
-   `--delete` sync that would drop a file whose stem matches a folder
-   (`campi.html` beside `campi/`) is the known trap: exclude it or sync
-   without `--delete`, never discover it on the live site.
+4. **Deploy, database, seeds, help docs**: `<PLUGIN_ROOT>/refs/shipping.md`,
+   step 2, with the answers of step 2 above.
 
 ## 6 · Verify on the live site
 
-Before step 4 choose a **marker**: something that exists only in the new
-commit and reads without a login — a static resource, a new column in a
-public endpoint, a version string. After the deploy, fetch it on the live
-site. Present: the release is live. Absent: it is not, whatever the CI says.
-
-A check behind a login: say what you would open and wait for him. The marker
-and its result go into the report, with the time.
+`<PLUGIN_ROOT>/refs/shipping.md`, steps 1 and 3: the marker chosen before the
+landing, then read on the live site. A site that comes up broken: the same
+file, *When the site is broken*. The marker and its result go into the report,
+with the time.
 
 ## 7 · The tester page
 
@@ -247,11 +264,16 @@ A second group starts here: back to step 3 for its items.
 - The issues: on GitHub the release PR's `Fixes` closed them. On Forgejo a
   manual push closes nothing: close each with a comment naming the release
   PR and the commit (`gw issue close <n> --body-file <f>`).
-- The tester's PRs and any included PR still open: a comment pointing at the
-  release PR, then closed (`release` *5. The merge* has the commands).
-- Remove the lane worktrees and offer to archive the lane sessions; the
-  lane branches and the release branch went with their merged PRs
-  (`release` *5. The merge*).
+- The tester's PRs the lanes took over: a comment pointing at the release PR,
+  then closed. An included PR still open: only as `release` *5. The merge*
+  says, never one that got a commit after the build.
+- Remove the lane worktrees; the lane branches and the release branch went
+  with their merged PRs (`release` *5. The merge*).
+- The lane sessions: **one** question naming all of them, and archive only on
+  his yes. A refusal, his or the host's, ends it: never retried, never asked
+  one by one.
+- `gw release done` once the group is live: the items of a second group stay
+  in the ledger for it.
 - `gw milestone list --state all`: the milestone carries the release's name
   and is closed; a second group, or what was left out, sits in the open one
   with the old title.
