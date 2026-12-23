@@ -97,7 +97,7 @@ PR can bring a stacked one from unmergeable to mergeable, realigning a branch ca
 turn it into an A1, and a merge into the base can put a second PR into conflict.
 One pass leaves work on the table that the same pass created.
 
-**A pass is ONE command**, not a `gh` call per PR:
+**A pass is ONE command**, not a provider call per PR:
 
 ```bash
 python3 <PLUGIN_ROOT>/server/lane_check.py --repo <owner/repo> [--ns 1145,1128]
@@ -169,11 +169,8 @@ it may act:
 Fallback only — the script answers all of this in one pass:
 
 ```bash
-gh pr view <n> --json isDraft,baseRefName,mergeStateStatus,reviewDecision,reviewRequests,reviews,assignees,author,headRefOid \
-  --jq '{draft:.isDraft,base:.baseRefName,merge:.mergeStateStatus,dec:.reviewDecision,
-         pend:[.reviewRequests[].login],revs:[.reviews[]|"\(.author.login):\(.state)"],
-         assg:[.assignees[].login],author:.author.login,sha:.headRefOid[0:9]}'
-gh api repos/<owner/repo>/pulls/<n>/reviews --jq '.[]|"\(.user.login) \(.state) commit=\(.commit_id[0:9])"'
+gw pr probe <n>     # head, merge, decision, requests, each review with its commit
+gw pr view <n>      # draft, base, author, assignees; on Forgejo, all of it
 ```
 
 ## Release-train repositories
@@ -275,9 +272,7 @@ gw pr merge <n> [--squash] --delete-branch
 ```
 
 It reads the PR back and reports the state of every issue the body closes,
-so the merge and its traceability come back in one answer. `gh pr merge` is
-GitHub's own verb and does not exist on Forgejo — this lane runs unattended
-on both.
+so the merge and its traceability come back in one answer.
 
 **Never merge a PR the user did not author**, whatever its state, and never merge
 one failing any of the five — report it as a Lane B row instead. An order to
@@ -310,7 +305,8 @@ PR to Lane B with what you found.
 
 **The answer goes in the comment or in the thread.** The body may be
 rewritten when the approach really moved and it no longer says what lands
-(`gh pr edit <n> --body-file <f>`). Before rewriting, check whether it would
+(`gw api repos/{repo}/pulls/<n> -X PATCH -f body="$(cat <f>)"`: no verb does
+it, on purpose). Before rewriting, check whether it would
 make existing review comments read as nonsense — a reviewer quoting a
 sentence that disappears, an objection to text no longer there. If it
 would, tell the user before editing; otherwise edit it and say so in the
@@ -323,7 +319,7 @@ tell what the answer answers. Re-request the review once, on the push that
 answers it.
 
 ```bash
-gh api repos/<owner/repo>/pulls/<n>/reviews --jq '.[]|{id,user:.user.login,state}'   # for the permalink id
+gw pr snapshot <n>                    # `reviews[].url` is the permalink
 gw pr comment <n> --body-file <f>
 gw pr edit <n> --add-reviewer <login>
 ```
@@ -339,12 +335,15 @@ Answer inline comments **inside their own thread**, so the answer sits next to
 the line and the reviewer can resolve it:
 
 ```bash
-gh api repos/<owner/repo>/pulls/<n>/comments --jq '.[]|{id,path,line,user:.user.login,body}'
-gh api repos/<owner/repo>/pulls/<n>/comments/<comment_id>/replies -f body="..."
+gw pr threads <n>                     # each thread, its path and line, its comments' ids
+gw pr reply <n> <comment-id> --body-file <f>
 ```
 
+Forgejo has no reply to an inline comment: `gw pr reply` says so, and the
+answer goes in `gw pr comment`, quoting the line.
+
 **One comment per round.** If you already replied and then pushed more, extend
-it with `gh pr comment <n> --edit-last` rather than stacking a third telling.
+it with `gw pr comment <n> --edit-last --body-file <f>` rather than stacking a third telling.
 
 ## A3. Realign his DIRTY branches
 
@@ -478,10 +477,10 @@ never more than four agents at once.
 Two items conflict when any of these holds:
 
 - **they touch the same file** — here, intersect
-  `gh pr diff <n> --name-only`; where there is no PR yet, the files the
+  `gw pr diff <n> --name-only`; where there is no PR yet, the files the
   analysis names;
 - **they are stacked** — one's `baseRefName` is the other's `headRefName`
-  (`gh pr view <n> --json baseRefName,headRefName`); the chain is sequential
+  (`gw pr view <n>`: `base.ref`, `head.ref`); the chain is sequential
   base→head;
 - **they meet on the same issue** — intersecting `closingIssuesReferences`;
 - **one of them is a merge or a realign** (A1 or A3 here) on a base the other
@@ -664,15 +663,15 @@ Choose the state by consequence, not by how much you found:
   traced to this PR's own delta — `--request-changes`: cheap to fix, expensive
   to ship;
 - a correct change with a wide, documented, opt-out-able behaviour change — a
-  `--comment` with the question, not a block;
+  comment with the question, not a block;
 - a test-hygiene problem on correct production code — approve with the note.
   Blocking correct work over a fixture is disproportionate.
 
 ```bash
-gh pr review <n> --approve         --body-file <f>
-gh pr review <n> --request-changes --body-file <f>
-gh pr review <n> --comment         --body-file <f>
-gh pr view <n> --json reviewDecision,mergeStateStatus,reviews    # a body-file typo fails quietly
+gw pr review <n> --approve         --commit <head> --body-file <f>
+gw pr review <n> --request-changes --commit <head> --body-file <f>
+gw pr comment <n> --body-file <f>     # a question that is not a block
+gw pr view <n>                        # `decision`, `merge` and `reviews`, read back
 ```
 
 **Findings you will not fix here belong in an issue, not in a review body.** A
@@ -687,9 +686,8 @@ finds his request silently gone learns to stop trusting the queue. Comment sayin
 who was dropped, since when, and who has approved in his place.
 
 ```bash
-gh api repos/<owner/repo>/issues/<n>/timeline \
-  --jq '.[]|select(.event=="review_requested")|{at:.created_at,who:.requested_reviewer.login}'
-gh pr edit <n> --remove-reviewer <login>
+gw pr requests <n>                    # who was asked, when, by whom
+gw pr edit <n> --remove-reviewer <login>
 ```
 
 On a PR with no review at all, dropping the reviewer means the code goes in

@@ -30,8 +30,10 @@ procedural comparison below proves that behaviour did not change since
 Without a fresh desk probe, fetch the lightweight one before the diff:
 
 ```bash
-gh api graphql -f owner=<owner> -f name=<repo-name> -F number=<n> -F query=@<PLUGIN_ROOT>/server/gql/pr_probe.graphql
+gw pr probe <n> --repo <owner/repo>
 ```
+
+A service without a probe says so: go straight to the snapshot of §2.
 
 First decide whether this is a **procedural refresh**: an approval or review was
 invalidated only because a merge, rebase or push changed the head, and the next
@@ -54,8 +56,12 @@ git diff <reviewed-oid>..<head-oid> --
 Otherwise use one narrowly scoped read-only provider compare request:
 
 ```bash
-gh api -X GET repos/<owner>/<repo>/compare/<reviewed-oid>...<head-oid> --jq '[.files[]|{filename,status,additions,deletions,patch}]'
+gw repo compare <reviewed-oid> <head-oid> --repo <owner/repo>
 ```
+
+`incomplete: true` means the service listed only part of the files, and a
+service that serves no compare says so: either way the delta is not proven,
+fall through to full verification.
 
 Inspect the actual delta; never trust a merge commit message as proof. If the
 delta does not alter behaviour owned by the PR (for example it only integrates
@@ -75,22 +81,22 @@ any relevant claim uncertain, fall through to full verification.
 
 ## 2 · Gather once for full verification
 
-Only after the probe fails to settle the decision, start the complete GraphQL
+Only after the probe fails to settle the decision, start the complete
 snapshot and the whole PR diff concurrently when the host supports parallel
 read-only calls:
 
 ```bash
-gh api graphql -f owner=<owner> -f name=<repo-name> -F number=<n> -F query=@<PLUGIN_ROOT>/server/gql/pr_analysis.graphql
-gh pr diff <n> --repo <owner/repo>
+gw pr snapshot <n> --repo <owner/repo>
+gw pr diff <n> --repo <owner/repo>
 ```
 
 The snapshot contains the PR opening, linked issue context, author, requested
 reviewers, comments, reviews with commit ids, review threads and latest checks.
-A true `hasNextPage` means the corresponding history is incomplete: fetch the
-next page only when it matters, otherwise name the gap in `not_verified`.
+`incomplete` names the lists a page limit cut short: when one of them matters
+to the decision, name the gap in `not_verified`.
 
 Read the whole diff, not only its summary. Do not repeat fields already present
-in the desk evidence or snapshot with `gh pr view` or REST review endpoints. Do
+in the desk evidence or snapshot with `gw pr view` or `gw pr reviews`. Do
 not rerun a query merely to reshape its output. Batch independent code reads
 and searches instead of discovering them one serial command at a time.
 
@@ -100,8 +106,8 @@ budget of lines, and `giant.left`, the ones past it; tests, generated
 bundles, docs and lock files are only counted in `giant.not_code`. Read the
 groups of `giant.read` one at a time, in order, each with
 `git diff <base_head>..<head> -- <its files>` when both objects are local, or
-else the `patch` of its files from
-`gh api repos/<owner>/<repo>/pulls/<n>/files --paginate`; never `gh pr diff`.
+else the `patch` of its files from `gw pr files <n> --repo <owner/repo>`;
+never `gw pr diff`.
 Keep a few lines per group — what it changes, what it risks — and decide on
 those. Name in `not_verified` every group of `giant.left` and the counted
 non-code files as not read. A `giant` with an `error` could not list the
@@ -123,8 +129,7 @@ For full verification, prefer exact local objects when `git cat-file -e
 <headOid>^{commit}` succeeds: read with `git show <headOid>:<path>` and compare
 with `git diff`, never with the checked-out working tree. Do not fetch. If the
 object is absent, read the exact remote object with
-`gh api -X GET repos/<owner>/<repo>/contents/<path>?ref=<headOid> -H
-'Accept: application/vnd.github.raw+json'`. Add a read only when it resolves a
+`gw repo file <path> --ref <headOid> --repo <owner/repo>`. Add a read only when it resolves a
 concrete claim or call-path edge, and batch independent reads.
 
 Produce four distinct facts:

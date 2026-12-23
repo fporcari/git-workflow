@@ -34,6 +34,16 @@ Issue detail:
     n, title, body, state, author, assignees, labels, created, updated, url,
     milestone (title or None), comments [{who, t, body}]
 
+PR snapshot, everything an analysis reads in one go:
+    n, title, body, state, draft, author, assignees, labels, created, updated,
+    base {ref, sha}, head {ref, sha}, merge, decision, req [logins], url,
+    reviews [{who, state, t, commit, body, url}], comments [{who, t, body, url}],
+    threads [{resolved (None when the service does not say), path, line,
+              comments [{id, who, t, body, url}]}],
+    closes [{issue, title, body, author, assignees, url}],
+    checks {state, items [{name, status, conclusion, url}]},
+    incomplete [names of the lists a page limit cut short]
+
 Writes (gw issue create / pr create / edit / comment / review, label ensure)
 return {n, url} for a new item, {url} for a comment or a review; labels, assignees and reviewers
 are added after creation through the add_* methods, one path on every service.
@@ -219,8 +229,35 @@ class Provider:
         """The unified diff as text."""
         raise NotImplementedError
 
-    def pr_files(self, repo, n):
-        """[{path, additions, deletions}], one per changed file."""
+    def pr_files(self, repo, n, patch=False):
+        """[{path, additions, deletions}], one per changed file; with `patch`
+        each also carries `status` and `patch` (None for a binary file, or
+        where the service serves none)."""
+        raise NotImplementedError
+
+    def pr_snapshot(self, repo, n):
+        """The PR with its whole conversation, the shape documented at the
+        top of this file."""
+        raise NotImplementedError
+
+    def pr_requests(self, repo, n):
+        """Every review request ever made on the PR, oldest first:
+        [{who, t, by}]. `req` says who is still asked, this says since when."""
+        raise NotImplementedError
+
+    def reviewed_by(self, repo, who, limit=60):
+        """The PRs `who` has reviewed, last updated first:
+        [{n, title, state, created, updated}]."""
+        raise NotImplementedError("%s cannot list the PRs somebody reviewed" % self.name)
+
+    def compare(self, repo, base, head):
+        """{"files": [as pr_files with patch], "incomplete": bool} between two
+        commits, from their merge base."""
+        raise NotImplementedError("%s serves no compare with patches: use git diff on "
+                                  "the local objects" % self.name)
+
+    def file_at(self, repo, path, ref):
+        """The text of a file at a commit or branch."""
         raise NotImplementedError
 
     def checks(self, repo, ref):
@@ -289,6 +326,10 @@ class Provider:
     def add_reviewers(self, repo, n, who):
         raise NotImplementedError
 
+    def remove_reviewers(self, repo, n, who):
+        """Withdraw a review request."""
+        raise NotImplementedError
+
     def merge(self, repo, n, method="merge", delete_branch=False):
         """Merge the pull request and return its detail read back.
 
@@ -302,6 +343,15 @@ class Provider:
     def comment(self, repo, n, body):
         """{url} of the new comment on issue or pull request `n`."""
         raise NotImplementedError
+
+    def comment_edit_last(self, repo, n, body):
+        """Rewrite the authenticated user's latest comment on `n`; {url}."""
+        raise NotImplementedError
+
+    def thread_reply(self, repo, n, comment_id, body):
+        """Answer an inline comment inside its own thread; {url}."""
+        raise NotImplementedError("%s has no reply to an inline comment: use gw pr comment"
+                                  % self.name)
 
     def issue_close(self, repo, n, body):
         """Comment `body` on issue `n`, then close it as completed. {url} of
@@ -344,6 +394,20 @@ def review_row(review, state):
             "on": (review.get("submitted_at") or "")[:10],
             "commit": review.get("commit_id"),
             "has_text": bool((review.get("body") or "").strip())}
+
+
+def file_row(f, patch=False):
+    """A changed file in the REST shape GitHub and Forgejo share."""
+    row = {"path": f["filename"], "additions": f.get("additions"), "deletions": f.get("deletions")}
+    return dict(row, status=f.get("status"), patch=f.get("patch")) if patch else row
+
+
+def last_comment_of(comments, me):
+    """The id of `me`'s latest comment, from the shared REST shape."""
+    mine = [c for c in comments or [] if login(c.get("user")) == me]
+    if not mine:
+        raise RuntimeError("%s has no comment there to edit" % me)
+    return max(mine, key=lambda c: c.get("created_at") or "")["id"]
 
 
 def milestone_row(milestone, key):
@@ -439,6 +503,16 @@ def diff_paths(diff):
             if path not in paths:
                 paths.append(path)
     return paths
+
+
+def diff_patches(diff):
+    """{path: its hunks} of a unified diff, as GitHub's file list carries them."""
+    out = {}
+    for chunk in ("\n" + (diff or "")).split("\ndiff --git ")[1:]:
+        head, mark, hunks = chunk.partition("\n@@")
+        if mark:
+            out[head.splitlines()[0].split(" b/", 1)[-1]] = "@@" + hunks
+    return out
 
 
 def verification_result(body):

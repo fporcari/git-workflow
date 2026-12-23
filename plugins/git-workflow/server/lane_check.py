@@ -1,7 +1,7 @@
 """One deterministic Lane A pass for pr-loop — the queue read fresh, the
 verdict engine run on it, nothing published.
 
-pr-loop used to re-derive the A1/A3 gates by hand: one `gh pr view` plus one
+pr-loop used to re-derive the A1/A3 gates by hand: one provider read plus one
 reviews read PER PR PER PASS, each paid as its own round trip. The engine
 that answers the same question in 0.07 ms already existed (verdicts.py);
 this script is its command-line door.

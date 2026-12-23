@@ -384,14 +384,17 @@ instead of `gh`, so a skill written once runs on GitHub and Forgejo:
 
 ```
 gw whoami · repo info · repo default-branch · collaborators
-gw pr list [--state] [--mine] · pr view <n> · pr reviews <n> · pr diff <n> [--name-only]
-gw issue list · issue view <n> · label list
+gw repo gate [BRANCH]... · repo compare BASE HEAD · repo file PATH --ref SHA
+gw pr queue · pr list [--state] [--mine] · pr list --reviewed-by L · pr view <n> · pr reviews <n>
+gw pr probe <n> · pr snapshot <n> · pr threads <n> · pr requests <n> · pr files <n> · pr diff <n> [--name-only]
+gw issue list [--unseen] · issue view <n> · label list
 gw milestone list [--state] · milestone view TITLE · milestone ensure TITLE [--description D]
 gw milestone close TITLE [--rename NEW [--carry]]
 gw cleanup [--issues | --pulls] [N]...             # git-cleanup's facts: resolved, empty, superseded, label hints
 gw issue create --title T --body-file F [--label L] [--assignee @me]
 gw pr create --title T --body-file F --head BRANCH [--base B] [--draft] [--label L] [--assignee @me] [--reviewer L]
-gw pr edit <n> --add-reviewer L · pr comment <n> --body-file F · issue edit · issue comment
+gw pr edit <n> --add-reviewer L | --remove-reviewer L · pr comment <n> --body-file F [--edit-last]
+gw pr reply <n> COMMENT-ID --body-file F · issue edit · issue comment
 gw issue edit|pr edit <n> [--add-label L] [--remove-label L] [--milestone TITLE]
 gw pr merge <n> [--squash] [--delete-branch] · pr verified <n> --sha SHA
 gw pr review <n> --approve|--request-changes --commit SHA [--body-file F]
@@ -430,6 +433,19 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## Every read through gw — 0.80.0
+
+The skills still read GitHub through `gh`, so on a Forgejo checkout an
+analysis or a triage had nothing to read. Each of those reads is now a `gw`
+verb, and a test keeps `gh` out of the skills. A read-only job is granted the
+read verbs by name: `gh api graphql`, which it was granted before, can also
+write. `--repo` goes before or after the verb: the merge command the desk
+hands over puts it after, and was refused.
+
+What Forgejo does not serve is said, never returned empty: no probe, no
+compare with patches, no list of the PRs somebody reviewed, no reply inside a
+thread.
 
 ## A release that remembers — 0.79.0
 

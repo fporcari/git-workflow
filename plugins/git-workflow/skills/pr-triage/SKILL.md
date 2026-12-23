@@ -44,7 +44,7 @@ triage or no triage.
 ## 1 · Date the session
 
 ```bash
-date +%F && gh repo view --json name --jq .name
+date +%F && gw repo info
 ```
 
 Set the session/task title to `PR triage · <repo> · <YYYY-MM-DD>` when the host
@@ -98,27 +98,20 @@ superset of author, assignee, commenter, mentions, review-requested and
 reviewed-by, so one search resolves every relationship the verdicts need.
 
 ```bash
-R=<owner/repo>; U=<login>; S=<PLUGIN_ROOT>/skills/pr-triage
-G=<PLUGIN_ROOT>/server/gql
-gh api graphql -F query=@$G/pr_core.graphql \
-  -f q="repo:$R is:open is:pr involves:$U" > /tmp/q_involves.json &
-gh api graphql -F query=@$G/pr_mergestate.graphql \
-  -f q="repo:$R is:open is:pr author:$U" > /tmp/q_merge.json &
-wait
-jq -n -f $S/queue.jq /tmp/q_involves.json > /tmp/rows_core.json
-jq -s -f $S/mergein.jq /tmp/q_merge.json /tmp/rows_core.json > /tmp/rows.json
+gw pr queue > /tmp/queue.json
+jq '.rows' /tmp/queue.json > /tmp/rows.json
 ```
 
-`mergeStateStatus` rides in its own call because it is the single most
-expensive field GitHub serves — asking for it inside the queue search costs
-more than the whole rest of the query — and the verdicts only read it for
-your own PRs.
+`merge` is read for your own PRs only — it is the most expensive field GitHub
+serves, and the verdicts read it nowhere else: `UNKNOWN` on somebody else's row
+is not a finding.
 
-- Confirm `hasNextPage` is false; if not, follow `endCursor`.
+- Confirm `truncated` is false; if not, say that the queue is partial and that
+  only `total` is known of the rest.
 - **Never loop per PR.** Everything the verdicts need is in `rows.json`. Open a
   single PR only for a `DIRTY` branch's conflicting paths or an `UNSTABLE` PR's
   failing job.
-- On `HTTP 502`, lower `first:` — never fall back to a loop, never report a
+- On a failed read, run it again — never fall back to a loop, never report a
   relationship as empty because its call failed.
 - Ask who to skip; parked PRs are often known. Say which ones you excluded.
 
@@ -128,8 +121,8 @@ your own PRs.
 `landers` (who may actually land — `null` means unrestricted), `can_land`,
 `bypass` (an admin walking past `enforce_admins: false`), `approvals`,
 `codeowners_required`, `codeowners_path`, `owners`, `per_path`,
-`dismiss_stale`, `conversation_resolution`. Read it from there; the three
-calls below are for a standalone run.
+`dismiss_stale`, `conversation_resolution`. Read it from there; the
+call below is for a standalone run and returns the same fields.
 
 This is not academic: on a repo where one person cuts the releases, the
 release bases carry a push restriction, and an approved CLEAN PR of the
@@ -137,24 +130,23 @@ user's own is **not his merge** — the field-only verdict says `A1 → merge it
 there and is wrong. Read `landers` before writing an `A1`.
 
 ```bash
-gh api repos/<owner/repo>/branches/<default-branch>/protection
-gh api repos/<owner/repo>/collaborators/<login>/permission --jq .permission
-gh api "repos/<owner/repo>/contents/.github/CODEOWNERS?ref=<default-branch>" --jq '.content' | base64 -d
+gw repo gate <base>...
+gw repo file <codeowners_path> --ref <base>     # only when `per_path` is true
 ```
 
 | field | what it changes |
 |---|---|
-| `required_approving_review_count` + `require_code_owner_reviews` | with CODEOWNERS, the *only* logins whose approval clears the gate. Everyone else's is a courtesy that moves nothing |
-| `required_conversation_resolution` | when true, `unresolved > 0` blocks the merge on its own → that row is the author's move |
-| `restrictions.users`/`.teams` | who may actually land a PR. Approval and permission to merge are different things |
-| `enforce_admins: false` | an admin bypasses all of it. Then `BLOCKED` is a convention, not a wall — check his own permission, never infer it from role names in a memory file |
+| `approvals` + `codeowners_required` | with CODEOWNERS, the *only* logins whose approval clears the gate. Everyone else's is a courtesy that moves nothing |
+| `conversation_resolution` | when true, `unresolved > 0` blocks the merge on its own → that row is the author's move |
+| `landers`, `can_land` | who may actually land a PR. Approval and permission to merge are different things |
+| `enforce_admins: false`, `as_admin` | an admin bypasses all of it. Then `BLOCKED` is a convention, not a wall — check his own permission, never infer it from role names in a memory file |
 
 When CODEOWNERS has per-path rules rather than one catch-all, the eligible logins
 differ per PR: match the rules against the paths that PR touches before writing
 "one approval missing" — last matching pattern wins.
 
 ```bash
-gh pr diff <n> --name-only | sed 's|/[^/]*$||' | sort -u
+gw pr diff <n> --name-only | jq -r '.[]' | sed 's|/[^/]*$||' | sort -u
 ```
 
 ## 4 · Field rules
@@ -206,7 +198,7 @@ gh pr diff <n> --name-only | sed 's|/[^/]*$||' | sort -u
   conflicts on decides who fixes it.
 
 ```bash
-gh pr checks <n>
+gw checks <n>
 git merge-tree --write-tree --name-only <pr-head> <base> | tail -5
 ```
 
@@ -337,7 +329,7 @@ jq -r '.[]|.n as $p|.author as $a|.closes[]
 that is the config file, not news. Report the *shape* of his attention instead:
 
 ```bash
-gh search prs --repo <owner/repo> --reviewed-by <login> --limit 60 --json number,state
+gw pr list --reviewed-by <login> --limit 60     # GitHub only
 ```
 
 Reviewing nothing anywhere → genuinely absent, raise it or re-route the rule.

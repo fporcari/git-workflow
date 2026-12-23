@@ -5,7 +5,10 @@
 def days_between($a;$b): (($a|strptime("%Y-%m-%d")|mktime) - ($b|strptime("%Y-%m-%d")|mktime))/86400;
 # An approval is not a speech act: it does not hand the ball back to the author.
 def owes_next: if (.last == null) or (.last.ch|test("approved")) then null else .last.who end;
-[ .[] | select(.author==$me and .draft==false)
+# A review is an object in every row gw and the desk serve; the tests below
+# read it as who:STATE:date.
+def flat: if type == "object" then "\(.who):\(.state):\(.on)" else . end;
+[ .[] | .reviews |= map(flat) | select(.author==$me and .draft==false)
 | { n, title, created, unresolved, base, merge, decision,
     age: days_between($today; .created),
     standing:(.req|unique),

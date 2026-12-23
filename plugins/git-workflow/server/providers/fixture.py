@@ -156,11 +156,32 @@ class FixtureProvider(Provider):
     def checks(self, repo, ref):
         return (self.data.get("checks") or {}).get(ref) or checks_state([])
 
-    def pr_files(self, repo, n):
+    def pr_files(self, repo, n, patch=False):
         row = next((r for r in self._d(repo)["rows"] if r["n"] == n), {})
         if "files" not in row:
             raise RuntimeError("fixture has no files for PR %s" % n)
         return row["files"]
+
+    def _recorded(self, key, name):
+        found = self.data.get(key) or {}
+        if str(name) not in found:
+            raise RuntimeError("fixture has no %s for %s" % (key, name))
+        return found[str(name)]
+
+    def pr_snapshot(self, repo, n):
+        return self._recorded("snapshots", n)
+
+    def pr_requests(self, repo, n):
+        return self._recorded("requests", n)
+
+    def reviewed_by(self, repo, who, limit=60):
+        return self._recorded("reviewed_by", who)[:limit]
+
+    def compare(self, repo, base, head):
+        return self._recorded("compares", "%s...%s" % (base, head))
+
+    def file_at(self, repo, path, ref):
+        return self._recorded("files_at", "%s:%s" % (ref, path))
 
     def pr_diff(self, repo, n):
         diffs = self.data.get("diffs") or {}
@@ -270,6 +291,10 @@ class FixtureProvider(Provider):
         item = self._item(n)
         item["req"] = item.get("req", []) + [w for w in who if w not in item.get("req", [])]
 
+    def remove_reviewers(self, repo, n, who):
+        item = self._item(n)
+        item["req"] = [w for w in item.get("req") or [] if w not in who]
+
     def merge(self, repo, n, method="merge", delete_branch=False):
         item = self._item(n)
         item["state"], item["merge"] = "merged", "MERGED"
@@ -308,6 +333,18 @@ class FixtureProvider(Provider):
         made = self.data.setdefault("comments", [])
         made.append({"n": n, "who": self.data["me"], "body": body})
         return {"url": "%s#comment-%s" % (self._url("issues", n), len(made))}
+
+    def comment_edit_last(self, repo, n, body):
+        made = [c for c in self.data.get("comments") or []
+                if c["n"] == n and c["who"] == self.data["me"]]
+        if not made:
+            raise RuntimeError("%s has no comment there to edit" % self.data["me"])
+        made[-1]["body"] = body
+        return {"url": "%s#comment" % self._url("issues", n)}
+
+    def thread_reply(self, repo, n, comment_id, body):
+        self.data.setdefault("replies", []).append({"n": n, "to": comment_id, "body": body})
+        return {"url": "%s#reply" % self._item(n).get("url")}
 
     def label_ensure(self, repo, name, color, description):
         labels = self.data.setdefault("labels", [])

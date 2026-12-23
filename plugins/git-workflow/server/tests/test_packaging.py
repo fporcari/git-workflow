@@ -162,21 +162,28 @@ class Packaging(unittest.TestCase):
             self.assertIn(key, single["properties"])
             self.assertIn(key, batch_props)
 
+    def test_no_skill_calls_the_service_behind_gw(self):
+        """`gh` answers for GitHub alone: on a Forgejo checkout a skill that
+        calls it reads nothing, and nothing reads as nothing to do."""
+        call = re.compile(r"\bgh (?:pr|api|issue|repo|search|label|run|release)\b")
+        for path in [*(PLUGIN / "skills").rglob("*.md"), *(PLUGIN / "refs").rglob("*.md")]:
+            self.assertEqual(call.findall(path.read_text()), [], path)
+
     def test_the_headless_analysis_cannot_write_through_gh(self):
-        """`gh api` accepts -X POST: an allowlist that grants it grants the
-        merge too, and this agent is read-only."""
+        """`gh api` and `gw api` accept -X POST: an allowlist that grants one
+        grants the merge too, and this agent is read-only."""
         import sys
         sys.path.insert(0, str(PLUGIN / "server"))
         import jobs
-        self.assertNotIn("Bash(gh api:*)", jobs.READ_TOOLS)
-        self.assertIn("Bash(gh api graphql:*)", jobs.READ_TOOLS)
-        self.assertIn("Bash(gh api -X GET repos/*/compare/*:*)",
-                      jobs.READ_TOOLS)
-        self.assertIn("Bash(gh api -X GET repos/*/contents/*:*)",
-                      jobs.READ_TOOLS)
-        self.assertIn("Bash(gw pr view:*)", jobs.READ_TOOLS)
+        for tools in (jobs.READ_TOOLS, jobs.TRIAGE_TOOLS):
+            self.assertNotIn("Bash(gh ", tools)
+            granted = set(re.findall(r"Bash\(gw [^)]*\)", tools))
+            self.assertEqual(granted & set(jobs.WRITE_TOOLS.split(",")), set())
+        for verb in ("gw repo", "gw checks", "gw pr queue", "gw pr view", "gw pr probe",
+                     "gw pr snapshot", "gw pr files", "gw pr diff", "gw issue view"):
+            self.assertIn("Bash(%s:*)" % verb, jobs.READ_TOOLS, verb)
         self.assertNotIn("Bash(gw api", jobs.READ_TOOLS)
-        for verb in ("gw pr create", "gw pr edit", "gw pr comment", "gw issue create",
+        for verb in ("gw pr create", "gw pr edit", "gw pr comment", "gw pr reply", "gw issue create",
                      "gw issue edit", "gw issue comment", "gw label", "gw api -X POST"):
             self.assertIn("Bash(%s:*)" % verb, jobs.WRITE_TOOLS, verb)
 

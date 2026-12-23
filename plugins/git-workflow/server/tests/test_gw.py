@@ -483,6 +483,68 @@ class FixtureVerbsTest(unittest.TestCase):
         command = base.Provider().merge_command("acme/widgets", 7)
         self.assertEqual(command, "gw pr merge 7 --repo acme/widgets --delete-branch")
 
+    def test_the_repo_goes_before_or_after_the_verb(self):
+        """merge_command hands the user `gw pr merge 7 --repo ...`: argparse
+        refused it, --repo being an option of `gw` alone."""
+        for argv in (("--repo", "acme/widgets", "pr", "view", "7"),
+                     ("pr", "view", "7", "--repo", "acme/widgets"),
+                     ("repo", "info", "-R", "acme/widgets")):
+            with mock.patch.object(detect, "origin_url", side_effect=AssertionError("origin read")):
+                code, _, err = run("--provider", "fixture", *argv)
+            self.assertEqual(code, 0, err)
+        words = base.Provider().merge_command("acme/widgets", 7).split()[1:]
+        self.assertEqual(gw.build_parser().parse_args(words).repo, "acme/widgets")
+
+    def test_the_reads_an_analysis_needs_have_a_verb_each(self):
+        self.assertEqual(self.verb("pr", "probe", "7")["head"], "h7")
+        self.assertEqual(self.verb("pr", "snapshot", "7")["n"], 7)
+        threads = self.verb("pr", "threads", "7")
+        self.assertEqual(threads["threads"][0]["comments"][0]["id"], 71)
+        self.assertEqual(threads["incomplete"], ["thread comments"])
+        self.assertEqual(self.verb("pr", "files", "7")[0]["path"], "widgets/core.py")
+        self.assertEqual(self.verb("pr", "requests", "8")[0]["who"], "alice")
+        self.assertEqual(self.verb("repo", "compare", "a", "h7")["incomplete"], False)
+        self.assertEqual(run(*self.R, "repo", "file", "widgets/core.py", "--ref", "h7")[1], "y\n")
+        self.assertEqual(self.verb("repo", "gate")["main"]["can_land"], True)
+        self.assertEqual(self.verb("pr", "list", "--reviewed-by", "@me")[0]["n"], 8)
+
+    def test_a_service_without_a_read_says_so(self):
+        with mock.patch("providers.fixture.FixtureProvider.analysis_probe", return_value=None):
+            code, out, err = run(*self.R, "pr", "probe", "7")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("gw pr snapshot", err)
+        with mock.patch("providers.fixture.FixtureProvider.compare", base.Provider.compare):
+            code, out, err = run(*self.R, "repo", "compare", "a", "b")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("git diff", err)
+
+    def test_the_queue_carries_the_merge_state_of_the_users_own_prs(self):
+        bare = {"rows": [{"n": 7, "merge": None}, {"n": 8, "merge": None}], "total": 2, "truncated": False}
+        with mock.patch("providers.fixture.FixtureProvider.queue", return_value=bare):
+            queue = self.verb("pr", "queue")
+        self.assertEqual((queue["me"], [r["merge"] for r in queue["rows"]]), ("alice", ["CLEAN", "UNKNOWN"]))
+
+    def test_unseen_issues_are_the_ones_never_commented_on(self):
+        seen = "providers.fixture.FixtureProvider.issue_relations"
+        self.assertEqual([i["n"] for i in self.verb("issue", "list", "--unseen")], [3])
+        with mock.patch(seen, return_value={"commented": [3], "assigned": [], "complete": True}):
+            self.assertEqual(self.verb("issue", "list", "--unseen"), [])
+        with mock.patch(seen, return_value={"commented": [], "assigned": [], "complete": False}):
+            self.assertEqual(run(*self.R, "issue", "list", "--unseen")[:2], (1, ""))
+
+    def test_answering_a_thread_editing_a_comment_dropping_a_reviewer(self):
+        with mock.patch.dict(os.environ, {"DESK_FIXTURE": FIXTURE}):
+            p = detect.get_provider("fixture")
+        with mock.patch.object(gw, "get_provider", return_value=p):
+            self.assertEqual(run(*self.R, "pr", "comment", "7", "--body", "x", "--edit-last")[0], 1)
+            for argv in (("comment", "7", "--body", "one"), ("comment", "7", "--body", "two", "--edit-last"),
+                         ("reply", "7", "71", "--body", "Because."), ("edit", "8", "--remove-reviewer", "@me")):
+                code, _, err = run(*self.R, "pr", *argv)
+                self.assertEqual(code, 0, err)
+        self.assertEqual([c["body"] for c in p.data["comments"]], ["two"])
+        self.assertEqual(p.data["replies"], [{"n": 7, "to": 71, "body": "Because."}])
+        self.assertEqual(p.pr_detail("acme/widgets", 8)["req"], [])
+
     def test_a_missing_item_exits_1_with_a_message(self):
         code, out, err = run(*self.R, "pr", "view", "99")
         self.assertEqual((code, out), (1, ""))
@@ -689,6 +751,63 @@ class GitHubShapeTest(unittest.TestCase):
                                     {"name": "needs-verification", "color": "5319E7", "description": "d"}))
         self.assertEqual(calls[6][1], {"body": "hi"})
 
+    def test_a_snapshot_names_the_lists_a_page_limit_cut(self):
+        def page(*nodes, more=False):
+            return {"nodes": list(nodes), "pageInfo": {"hasNextPage": more}}
+        said = {"author": {"login": "bob"}, "bodyText": "why?", "createdAt": "t", "url": "u"}
+        pr = {"number": 12, "title": "Add gw", "bodyText": "Adds it.", "state": "OPEN", "isDraft": False,
+              "createdAt": "c", "updatedAt": "u", "url": "x", "author": None,
+              "baseRefName": "main", "baseRefOid": "b", "headRefName": "f", "headRefOid": "h",
+              "mergeStateStatus": "CLEAN", "reviewDecision": None, "labels": page(), "assignees": page(),
+              "reviewRequests": page({"requestedReviewer": {"slug": "core"}}, {"requestedReviewer": None}),
+              "reviews": page(dict(said, state="COMMENTED", submittedAt="s", commit={"oid": "h"})),
+              "comments": page(said, more=True),
+              "reviewThreads": page({"isResolved": False, "comments": page(
+                  dict(said, databaseId=9, path="gw.py", line=3), more=True)}),
+              "closingIssuesReferences": page(), "commits": {"nodes": [{"commit": {"statusCheckRollup": None}}]}}
+        with mock.patch("providers.github._graphql",
+                        return_value={"repository": {"pullRequest": pr}}):
+            got = GitHubProvider().pr_snapshot("acme/widgets", 12)
+        self.assertEqual(got["incomplete"], ["comments", "thread comments"])
+        self.assertEqual((got["author"], got["req"], got["state"]), (None, ["core"], "open"))
+        self.assertEqual((got["threads"][0]["path"], got["threads"][0]["comments"][0]["id"]), ("gw.py", 9))
+        self.assertEqual((got["reviews"][0]["commit"], got["reviews"][0]["t"]), ("h", "s"))
+        self.assertEqual(got["checks"], {"state": None, "items": []})
+
+    def test_the_new_reads_and_writes_speak_github(self):
+        calls = []
+
+        def gh(*args, stdin=None):
+            calls.append((args, json.loads(stdin) if stdin else None))
+            if "/timeline" in args[1]:
+                return json.dumps([[{"event": "labeled"},
+                                    {"event": "review_requested", "created_at": "t",
+                                     "requested_reviewer": _user("bob"), "actor": _user("alice")}]])
+            if "/compare/" in args[1]:
+                return json.dumps({"files": [{"filename": "f%s" % i} for i in range(300)]})
+            if "/contents/" in args[1]:
+                return "text"
+            if args[1] == "user":
+                return "alice"
+            if "/comments?" in args[1]:
+                return json.dumps([[dict(COMMENTS[0], id=1), dict(COMMENTS[0], id=2, user=_user("bob")),
+                                    dict(COMMENTS[0], id=3, created_at="2026-09-03T00:00:00Z")]])
+            return json.dumps({"html_url": "u"})
+
+        with mock.patch("providers.github._gh", side_effect=gh):
+            p = GitHubProvider()
+            self.assertEqual(p.pr_requests("a/w", 12), [{"who": "bob", "t": "t", "by": "alice"}])
+            self.assertTrue(p.compare("a/w", "x", "y")["incomplete"])
+            self.assertEqual(p.file_at("a/w", "d/a b.py", "feature/x"), "text")
+            self.assertEqual(calls[-1][0][1], "repos/a/w/contents/d/a%20b.py?ref=feature%2Fx")
+            p.comment_edit_last("a/w", 12, "new")
+            self.assertEqual((calls[-1][0][1:4], calls[-1][1]),
+                             (("repos/a/w/issues/comments/3", "-X", "PATCH"), {"body": "new"}))
+            p.thread_reply("a/w", 12, 9, "ok")
+            self.assertEqual(calls[-1][0][1], "repos/a/w/pulls/12/comments/9/replies")
+            p.remove_reviewers("a/w", 12, ["bob"])
+            self.assertEqual((calls[-1][0][3], calls[-1][1]), ("DELETE", {"reviewers": ["bob"]}))
+
     def test_a_gh_timeout_is_a_service_error(self):
         with mock.patch("providers.github.subprocess.run",
                         side_effect=subprocess.TimeoutExpired("gh", 90)):
@@ -740,6 +859,39 @@ class ForgejoShapeTest(unittest.TestCase):
         # Forgejo never withdrew is not something anybody still owes.
         self.assertEqual(pr, dict(EXPECTED, merge="CLEAN", req=[],
                                   closes=[{"issue": 4, "source": "body"}]))
+
+    def test_a_snapshot_has_the_same_shape_as_github(self):
+        p = self.provider()
+        review = dict(REVIEWS_FJ[0], id=5, comments_count=2, html_url="r")
+        inline = [dict(COMMENTS[0], id=8, path="gw.py", position=3, resolver=None),
+                  dict(COMMENTS[0], id=9, path="gw.py", position=3, resolver=_user("bob"))]
+
+        def request(path, *args, **kw):
+            if (kw.get("params") or {}).get("page", 1) > 1:
+                return "[]"
+            table = {"/repos/acme/widgets/pulls/12/reviews": [review],
+                     "/repos/acme/widgets/pulls/12/reviews/5/comments": inline,
+                     "/repos/acme/widgets/issues/12/comments": COMMENTS,
+                     "/repos/acme/widgets/commits/%s/status" % ("h" * 40): {
+                         "statuses": [{"context": "ci", "status": "failure"}]}}
+            return json.dumps(table[path]) if path in table else self.request(path, *args, **kw)
+
+        with mock.patch.object(ForgejoProvider, "_request", side_effect=request):
+            got = p.pr_snapshot("acme/widgets", 12)
+        doc = base.__doc__.split("PR snapshot")[1].split("Writes (")[0]
+        for key in got:
+            self.assertRegex(doc, r"\b%s\b" % key)
+        self.assertEqual([(t["resolved"], t["path"], [c["id"] for c in t["comments"]]) for t in got["threads"]],
+                         [(True, "gw.py", [8, 9])])
+        self.assertEqual(got["closes"][0]["title"], "Need gw")
+        self.assertEqual(got["checks"]["items"][0]["name"], "ci")
+
+    def test_files_take_their_patch_from_the_diff(self):
+        rows = json.dumps([{"filename": "server/gw.py", "additions": 1, "deletions": 0, "status": "added"}])
+        with mock.patch.object(ForgejoProvider, "_request",
+                               side_effect=lambda path, **kw: DIFF if path.endswith(".diff") else rows):
+            got = self.provider().pr_files("acme/widgets", 12, patch=True)
+        self.assertEqual(got[0]["patch"].strip(), "@@ -0,0 +1 @@\n+x")
 
     def test_merge_sends_delete_branch_as_a_bool(self):
         """Forgejo's form field is a Go bool: the string "true" comes back as
