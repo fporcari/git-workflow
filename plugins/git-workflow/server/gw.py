@@ -22,6 +22,12 @@ on any repository the user works in.
     gw milestone view <title>    the milestone with its open issues and PRs
     gw cleanup [--issues | --pulls] [N]...
                                  what is already resolved, and the label facts
+    gw checks <n|sha|branch>     the checks on a PR's head or on a commit: a deploy
+                                 run on the default branch is one of them
+    gw release plan [--milestone TITLE]
+                                 what goes in, what stays out, the conflicts to come
+    gw release status            did a PR or the base move, what has landed
+    gw release show              the release in progress, {} when there is none
     gw api <endpoint> [-X METHOD] [-f key=value]... [-F key=json]...
 
     gw issue create --title T (--body-file F | --body B) [--label L]... [--assignee L]...
@@ -42,6 +48,8 @@ on any repository the user works in.
     gw pr merge <n> [--squash] [--delete-branch]
     gw pr review <n> (--approve | --request-changes) --commit SHA [--body-file F | --body B]
     gw pr verified <n> --sha SHA [--label NAME]
+    gw release set [--item N]... key=value...
+    gw release done
 
 `gw pr merge` reads the pull request back and reports the state of every
 issue its body closes, so the merge and its traceability are one answer.
@@ -64,6 +72,11 @@ whether a merged PR already closes it and whether that PR is released, per
 open PR whether merging it would still change its base and whether the
 issues it closes are closed, plus the label inventory. It reads the clone it
 runs in as fetched: fetch first.
+
+`gw release` is the release computed and remembered (release.py). `plan` and
+`status` fetch the default branch and the PR heads into the clone and write
+nothing on the service; `set` and `done` write a local ledger, so that a
+release survives the chat that runs it.
 
 `gw pr close` closes a pull request unmerged, with the comment that says
 why. It refuses a PR that is not open, an empty comment, and somebody
@@ -96,6 +109,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attribution  # noqa: E402
 import cleanup  # noqa: E402
 import deskstate  # noqa: E402
+import release  # noqa: E402
 from providers import PROVIDERS, detect, get_provider  # noqa: E402
 from providers.base import closes_from_body, diff_paths  # noqa: E402
 
@@ -346,8 +360,37 @@ def cmd_milestone_close(p, repo, args):
 
 def cmd_cleanup(p, repo, args):
     only = "issues" if args.issues else "pulls" if args.pulls else None
-    _out(cleanup.collect(p, repo, cwd=None if args.repo else str(Path.cwd()),
+    _out(cleanup.collect(p, repo, cwd=_clone(args),
                          only=only, numbers=set(args.numbers)))
+
+
+def cmd_checks(p, repo, args):
+    sha = p.pr_detail(repo, int(args.ref))["head"]["sha"] if args.ref.isdigit() else args.ref
+    _out(dict(p.checks(repo, sha), ref=sha))
+
+
+def _clone(args):
+    return None if args.repo else str(Path.cwd())
+
+
+def cmd_release_plan(p, repo, args):
+    _out(release.plan(p, repo, cwd=_clone(args), milestone=args.milestone))
+
+
+def cmd_release_status(p, repo, args):
+    _out(release.status(p, repo, cwd=_clone(args)))
+
+
+def cmd_release_show(p, repo, args):
+    _out(release.show(repo))
+
+
+def cmd_release_set(p, repo, args):
+    _out(release.write(repo, args.pairs, args.item or ()))
+
+
+def cmd_release_done(p, repo, args):
+    _out(release.done(repo))
 
 
 def cmd_pr_verified(p, repo, args):
@@ -366,7 +409,7 @@ def cmd_pr_merge(p, repo, args):
     closes = [dict(c, state=p.issue_detail(repo, c["issue"])["state"])
               for c in detail["closes"]]
     _out({"n": args.n, "state": detail["state"], "merge": detail["merge"],
-          "closes": closes})
+          "merge_commit": detail.get("merge_commit"), "closes": closes})
 
 
 def _api_fields(args):
@@ -545,6 +588,25 @@ def build_parser():
     side.add_argument("--pulls", action="store_true")
     clean.add_argument("numbers", nargs="*", type=int, metavar="N")
     clean.set_defaults(run=cmd_cleanup)
+
+    checks = sub.add_parser("checks", help="the checks on a PR's head or on a commit")
+    checks.add_argument("ref", metavar="N|SHA|BRANCH")
+    checks.set_defaults(run=cmd_checks)
+
+    rel = sub.add_parser("release", help="the next release: plan, status, ledger"
+                         ).add_subparsers(dest="sub", required=True)
+    rplan = rel.add_parser("plan", help="what goes in, what stays out, the conflicts to come")
+    rplan.add_argument("--milestone", metavar="TITLE", help="needed only when several are open")
+    rplan.set_defaults(run=cmd_release_plan)
+    rel.add_parser("status", help="did a PR or the base move, what has landed"
+                   ).set_defaults(run=cmd_release_status)
+    rel.add_parser("show", help="the release in progress").set_defaults(run=cmd_release_show)
+    rset = rel.add_parser("set", help="write the ledger; an empty value drops the field")
+    rset.add_argument("--item", action="append", type=int, metavar="N")
+    rset.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
+    rset.set_defaults(run=cmd_release_set)
+    rel.add_parser("done", help="archive it; what is not live opens the next one"
+                   ).set_defaults(run=cmd_release_done)
 
     api = sub.add_parser("api", help="raw REST call; {repo} expands to owner/repo")
     api.add_argument("endpoint")

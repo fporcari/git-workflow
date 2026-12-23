@@ -237,7 +237,8 @@ skill.
    forge's open milestone is aligned to the choice.
 4. `release-cluster` works the milestone: one session per issue, a PR each.
 5. `release` lands the milestone's PRs on the default branch, closes the
-   milestone under the release's name and opens the testing round.
+   milestone under the release's name, opens the testing round, checks the
+   live site and refreshes the Regia.
 6. What the testers find is worked from the git desk (`git-desk`,
    `issue-loop bugfix`), and the cycle starts again from 3.
 
