@@ -434,6 +434,13 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
 
+## The analyses never call gh — 0.80.1
+
+0.80.0 took `gh` out of the skills' commands but told no agent to leave it
+alone: an analysis whose brief named both used `gh api`, and waited half an
+hour on a permission prompt. The analysis skills and the brief of every
+background agent now say it: the service is read through `gw` only.
+
 ## Every read through gw — 0.80.0
 
 The skills still read GitHub through `gh`, so on a Forgejo checkout an

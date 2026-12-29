@@ -169,6 +169,14 @@ class Packaging(unittest.TestCase):
         for path in [*(PLUGIN / "skills").rglob("*.md"), *(PLUGIN / "refs").rglob("*.md")]:
             self.assertEqual(call.findall(path.read_text()), [], path)
 
+    def test_the_analyses_and_their_briefs_rule_gh_out(self):
+        """No `gh` command in a skill is not enough: an agent told that `gh` is
+        on PATH picks it, and stops on a permission prompt."""
+        for path in ("skills/pr-analyze/SKILL.md", "skills/issue-analyze/SKILL.md", "refs/runtime.md"):
+            text = " ".join((PLUGIN / path).read_text().split())
+            self.assertIn("through `gw` only, never `gh`", text, path)
+        self.assertIn("*The service*", (PLUGIN / "refs" / "batch.md").read_text())
+
     def test_the_headless_analysis_cannot_write_through_gh(self):
         """`gh api` and `gw api` accept -X POST: an allowlist that grants one
         grants the merge too, and this agent is read-only."""

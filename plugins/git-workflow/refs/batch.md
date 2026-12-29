@@ -23,7 +23,9 @@ halfway to ask a question has failed at the one thing it is for.
 3. Spawn one **read-only** analysis agent per item, in background (runtime.md,
    *Background delegation*), **at most four running at once**; the next starts
    as one finishes. The size of the batch is the queue's business, not the
-   user's. Each loop says which skill the agent runs and on which model.
+   user's. Each loop says which skill the agent runs and on which model. The
+   brief carries the `gw`-only line of runtime.md, *The service*, and never
+   offers `gh`.
 4. From a desk click, park the request so the next click is not held behind
    this one — in a loop session (runtime.md, *Loop sessions*) the desk chat
    already parked it, and the child passes the desk chat's session id:

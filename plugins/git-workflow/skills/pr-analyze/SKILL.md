@@ -18,6 +18,11 @@ directly, even while a triage runs in a background agent. `<PLUGIN_ROOT>` is
 the plugin directory containing this skill's `skills/`, `refs/` and `server/`
 siblings.
 
+Read the service through `gw` only, never `gh`, also when the brief names
+both: a `gh` call can stop on a permission prompt. What no verb covers is a
+GET `gw api <endpoint>` when it is granted, a line in `not_verified` when it
+is not.
+
 ## 1 · Probe before gathering
 
 When the launch prompt carries `<desk_context>`, consume it first. Its `probe`

@@ -11,7 +11,8 @@ commands.
 Read-only. Designed to run in a **fresh context** (a new agent or chat with
 nothing else in it): the analysis must stand on what the code says, not on
 what a long session already believes. Never branch, never comment, never
-edit.
+edit. Read the service through `gw` only, never `gh`, also when the brief
+names both: a `gh` call can stop on a permission prompt.
 
 Input: an issue number, a repo, and (when the caller knows it) the type.
 
