@@ -16,6 +16,17 @@ and `server/`. Replace the placeholder with that absolute path before running a
 command. Never assume `CLAUDE_PLUGIN_ROOT`, `CODEX_HOME` or another host-specific
 variable in a shared skill.
 
+## The service
+
+Every call to GitHub or Forgejo goes through `gw`, reads included, never
+through `gh`, even when `gh` is on PATH: `gw` is what the user allowed, and a
+`gh` call can stop a background agent on a permission prompt nobody is
+watching. What no verb covers is a GET `gw api <endpoint>`, piped to `jq`. A
+job that is not granted `gw api` names the gap in `not_verified` instead.
+An agent reads its brief before any reference, so every brief carries the rule:
+
+> Read the service through `gw` only, never `gh`; `gw --help` lists the verbs.
+
 ## Questions
 
 Use the host's structured user-input tool when it supports the question. When a
