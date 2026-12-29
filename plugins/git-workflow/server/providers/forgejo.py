@@ -169,6 +169,10 @@ class ForgejoProvider(Provider):
     def default_branch(self, repo):
         return self._get("/repos/%s" % repo).get("default_branch") or "main"
 
+    def can_land(self, repo, me, branch):
+        return self._get("/repos/%s/branches/%s"
+                         % (repo, urllib.parse.quote(branch, safe=""))).get("user_can_merge")
+
     def queue(self, repo, me):
         pulls = self._get("/repos/%s/pulls" % repo, state="open", limit=50)
         permissions = self._get("/repos/%s" % repo).get("permissions") or {}

@@ -316,6 +316,18 @@ class Packaging(unittest.TestCase):
         self.assertIn("*6. The testing\nround*", desk)
         self.assertIn("## The release cycle the pages serve", desk)
 
+    def test_the_user_s_own_prs_never_stay_behind_unnamed(self):
+        """Seven of his PRs grew old outside a milestone nobody compared them
+        with, until newer decisions had superseded them all."""
+        release = " ".join((PLUGIN / "skills" / "release" / "SKILL.md").read_text().split())
+        cluster = " ".join((PLUGIN / "skills" / "release-cluster" / "SKILL.md").read_text().split())
+        traps = (PLUGIN / "refs" / "worktree-traps.md").read_text()
+        self.assertIn("**His own PRs go in by default**", release)
+        self.assertLess(release.index("`left_out[]`"), release.index("## 2. The branch"))
+        self.assertIn("the fate of his PRs left out", release)
+        self.assertLess(cluster.index("`left_out`"), cluster.index("His word starts step 2."))
+        self.assertIn('`--hold "<why>"`', traps)
+
     def test_a_release_drops_no_commit_and_ends_on_the_live_site(self):
         """A commit pushed after the build must not be closed as shipped; the
         label for a verification never holds a release, the tester does it;

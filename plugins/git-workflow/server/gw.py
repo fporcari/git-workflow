@@ -51,7 +51,7 @@ on any repository the user works in.
     gw milestone close <title> [--rename NEW [--carry]]
     gw pr create --title T (--body-file F | --body B) --head BRANCH [--base BRANCH]
                  [--draft] [--label L]... [--assignee L]... [--reviewer L]...
-                 [--milestone TITLE]
+                 [--milestone TITLE | --hold WHY]
     gw pr edit <n> [--add-assignee L]... [--add-label L]... [--remove-label L]...
                [--add-reviewer L]... [--remove-reviewer L]... [--milestone TITLE]
     gw pr close <n> (--body-file F | --body B) [--theirs]
@@ -93,6 +93,12 @@ runs in as fetched: fetch first.
 `status` fetch the default branch and the PR heads into the clone and write
 nothing on the service; `set` and `done` write a local ledger, so that a
 release survives the chat that runs it.
+
+`gw pr create` puts the PR in the next release where the default branch's
+CLAUDE.md says `release-train: yes` and the author may merge there: in the
+open milestone, or under the `release` label when none is open. `--hold`
+keeps it out and records why in a comment. `release` in the answer says
+where it went, null when it entered nothing.
 
 `gw pr close` closes a pull request unmerged, with the comment that says
 why. It refuses a PR that is not open, an empty comment, and somebody
@@ -332,9 +338,21 @@ def cmd_pr_create(p, repo, args):
     reviewers = _logins(p, args.reviewer)
     if reviewers:
         _check_collaborators(p, repo, reviewers)
+    labels = args.label or []
+    if not (args.hold or args.milestone or release.LABEL in labels):
+        enters = release.entry(p, repo, base, args.head) or {}
+        args.milestone = enters.get("milestone")
+        if "label" in enters:
+            p.label_ensure(repo, release.LABEL, "0e8a16",
+                           "Approved: goes into the next release branch")
+            args.label = labels + [release.LABEL]
     made = p.pr_create(repo, args.title, body, args.head, base, draft=args.draft)
     with _created(made):
         _apply(p, repo, made["n"], args, pull=True, check=False)
+        if args.hold:
+            p.comment(repo, made["n"], "Kept out of the next release: %s" % args.hold)
+        made["release"] = args.milestone or (
+            release.LABEL if release.LABEL in (args.label or []) else None)
         detail = p.pr_detail(repo, made["n"])
         made.update(base=base, draft=args.draft, closes=detail["closes"], req=detail["req"])
         linked = {c["issue"] for c in detail["closes"]}
@@ -589,7 +607,9 @@ def build_parser():
     pcreate.add_argument("--label", action="append", metavar="NAME")
     pcreate.add_argument("--assignee", action="append", metavar="LOGIN")
     pcreate.add_argument("--reviewer", action="append", metavar="LOGIN")
-    pcreate.add_argument("--milestone", metavar="TITLE")
+    where = pcreate.add_mutually_exclusive_group()
+    where.add_argument("--milestone", metavar="TITLE")
+    where.add_argument("--hold", metavar="WHY", help="keep it out of the next release, and say why")
     pcreate.set_defaults(run=cmd_pr_create)
     pedit = pr.add_parser("edit", help="add assignees, labels, reviewers; never the body")
     pedit.add_argument("n", type=int)

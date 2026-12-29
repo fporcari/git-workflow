@@ -2,7 +2,10 @@
 
     plan     what the milestone and the `release` label put in the next
              release, what stays out and why, which PRs would conflict and
-             with which other, the milestone issues no PR covers
+             with which other, the milestone issues no PR covers, and the
+             user's own open PRs nobody put in
+    entry    where a PR the user opens goes: in the next release, unless he
+             holds it
     status   between the build and the merge, and again after it: did an
              included PR or the base move, and is what an open PR holds
              really on the default branch
@@ -27,6 +30,7 @@ import safejson
 LABEL = "release"
 VERIFY_LABEL = "needs-verification"
 BRANCH = re.compile(r"^release_\d{10}$")
+TRAIN = re.compile(r"^release-train: yes$", re.M)
 GENERATED = re.compile(r"^release-generated:\s*(.+?)\s*<-\s*(.+?)\s*$", re.M)
 PROSE = (".md", ".rst", ".txt", ".adoc")
 
@@ -132,6 +136,30 @@ def _pick_milestone(provider, repo, title):
     return rows[0] if rows else None
 
 
+def on_train(provider, repo, default):
+    """Whether the CLAUDE.md of the default branch says `release-train: yes`."""
+    try:
+        return bool(TRAIN.search(provider.file_at(repo, "CLAUDE.md", default)))
+    except RuntimeError as exc:
+        if "HTTP 404" in str(exc):
+            return False
+        raise
+
+
+def entry(provider, repo, base, head):
+    """{"milestone": title} or {"label": LABEL}: how a PR about to be opened
+    enters the next release. None when it does not by itself: no release
+    train, another base, the release PR, or an author who may not merge into
+    the default branch, whose PRs wait for the one who may."""
+    default = provider.default_branch(repo)
+    if base != default or BRANCH.match(head) or not on_train(provider, repo, default):
+        return None
+    if not provider.can_land(repo, provider.whoami(), default):
+        return None
+    picked = _pick_milestone(provider, repo, None)
+    return {"milestone": picked["title"]} if picked else {"label": LABEL}
+
+
 def plan(provider, repo, cwd=None, milestone=None):
     default = provider.default_branch(repo)
     picked = _pick_milestone(provider, repo, milestone)
@@ -172,6 +200,10 @@ def plan(provider, repo, cwd=None, milestone=None):
                              for row in briefs if BRANCH.match(row["head"] or "")
                              and row["base"] == default],
             "generated": rules, "pulls": pulls,
+            "left_out": [{key: row.get(key) for key in
+                          ("n", "title", "base", "head", "draft", "created", "url")}
+                         for row in briefs if row["author"] == me and row not in chosen
+                         and not BRANCH.match(row["head"] or "")],
             "uncovered": [row for row in items["issues"] if row["n"] not in covered],
             "ledger": show(repo) or None}
 

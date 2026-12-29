@@ -103,7 +103,15 @@ When the last is back, print the plan as a table, as text:
 - An item that came back WORKFLOW or with an open decision is listed with the
   decision and stays out until he settles it.
 
-Ask once: the table, the order, the groups. His word starts step 2.
+**His PRs outside the milestone.** `gw release plan` lists in `left_out` his
+own open PRs that this release would leave behind. Each is a row under the
+table with a proposed fate, in, closed as superseded or out with the reason;
+one on the topic of an item is settled before that item's lane starts, or the
+lane does the work twice. This is the only thing the skill adds to his list,
+and only on his word.
+
+Ask once: the table, the order, the groups, those fates. His word starts
+step 2.
 
 ## 2 · The shipping path, asked now
 
