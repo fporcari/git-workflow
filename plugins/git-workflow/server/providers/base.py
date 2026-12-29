@@ -186,6 +186,11 @@ class Provider:
         the verdicts fall back to their field-only reading."""
         return {}
 
+    def can_land(self, repo, me, branch):
+        """Whether the user may merge into the branch; None when the service
+        does not say."""
+        return (self.gates(repo, me, [branch]).get(branch) or {}).get("can_land")
+
     def remote_branches(self, cwd, repo=None):
         """Every branch on the remote — how the desk knows somebody already
         started an issue. Repo-local, so the default is git itself, and a

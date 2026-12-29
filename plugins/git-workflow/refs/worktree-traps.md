@@ -73,6 +73,14 @@ gw pr create --title "<title>" --body-file <f> --head <branch> [--draft] \
 create`. The next release is that milestone, and a PR outside it is one the
 release does not find.
 
+**On a release train the PR goes into the next release by itself.** Where the
+default branch's CLAUDE.md says `release-train: yes`, and the author may merge
+there, `gw pr create` takes the open milestone, or the `release` label when
+none is open; `release` in its answer says which. `null` there means nobody
+put it in: say so in the report. `--hold "<why>"` keeps a PR out, and only the
+user decides that. With several milestones open it refuses before creating:
+ask which.
+
 `gw` has no verb that rewrites a PR body: a review is answered with
 `gw pr comment <n> --body-file <f>`, never by editing the description.
 

@@ -466,6 +466,63 @@ class FixtureVerbsTest(unittest.TestCase):
                 self.verb(*argv, "--milestone", "Next release")
                 self.assertEqual(put.call_args.args[1:], (n, 5))
 
+    def opened(self, *extra, head="feat/x", train=True, milestones=("Next release",), land=True):
+        """What `pr create` answers, and the PR as the service then holds it."""
+        data = json.loads(Path(FIXTURE).read_text())
+        data["files_at"] = {"main:CLAUDE.md": "# Rules\n%s\n" % ("release-train: yes" if train else "")}
+        data["milestones"] = [{"id": i, "title": title, "state": "open", "due": None}
+                              for i, title in enumerate(milestones, 1)]
+        data["gates"]["main"]["can_land"] = land
+        made = []
+
+        def provider(*args, **kw):
+            made.append(get_provider(*args, **kw))
+            return made[-1]
+
+        get_provider = gw.get_provider
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gw, "get_provider", provider):
+            path = Path(tmp, "gw.json")
+            path.write_text(json.dumps(data))
+            code, out, err = run(*self.R, "pr", "create", "--title", "t", "--body", "b",
+                                 "--head", head, *extra, fixture=str(path))
+        kept = made[0].data
+        row = next((r for r in kept["rows"] if r["n"] == 9), None)
+        return code, json.loads(out) if out else None, err, row, kept.get("comments") or []
+
+    def test_on_a_release_train_a_pr_opens_inside_the_next_release(self):
+        code, made, err, row, _ = self.opened()
+        self.assertEqual((code, made["release"], row["milestone"]), (0, "Next release", "Next release"), err)
+        _, made, _, row, _ = self.opened("--label", "needs-verification", milestones=())
+        self.assertEqual((made["release"], row["labels"]), ("release", ["needs-verification", "release"]))
+
+    def test_a_pr_enters_no_release_by_itself_when_it_should_not(self):
+        for name, extra, kw in (("no train", (), {"train": False}),
+                                ("the author may not merge", (), {"land": False}),
+                                ("nobody says who may", (), {"land": None}),
+                                ("another base", ("--base", "live"), {}),
+                                ("the release PR", (), {"head": "release_2912261101"})):
+            with self.subTest(name):
+                code, made, err, row, _ = self.opened(*extra, **kw)
+                self.assertEqual((code, made["release"], row.get("milestone"), row["labels"]),
+                                 (0, None, None, []), err)
+
+    def test_a_held_pr_says_why_and_several_milestones_are_not_guessed(self):
+        _, made, _, row, comments = self.opened("--hold", "waits for the customer")
+        self.assertEqual((made["release"], row.get("milestone")), (None, None))
+        self.assertEqual([c["body"] for c in comments],
+                         ["Kept out of the next release: waits for the customer"])
+        code, made, err, row, _ = self.opened(milestones=("One", "Two"))
+        self.assertEqual((code, made, row), (1, None, None))
+        self.assertIn("'One', 'Two'", err)
+        self.assertEqual(self.opened("--milestone", "Two", milestones=("One", "Two"))[1]["release"], "Two")
+
+    def test_a_service_that_fails_is_not_a_repository_without_a_train(self):
+        with mock.patch("providers.fixture.FixtureProvider.file_at",
+                        side_effect=RuntimeError("HTTP 502")):
+            code, out, err = run(*self.R, "pr", "create", "--title", "t", "--body", "b", "--head", "h")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("502", err)
+
     def test_squash_is_the_callers_reading_and_reaches_the_provider(self):
         with mock.patch("providers.fixture.FixtureProvider.merge") as merge:
             merge.return_value = {"state": "merged", "merge": "MERGED", "closes": []}
@@ -1156,6 +1213,13 @@ class ForgejoShapeTest(unittest.TestCase):
         self.assertEqual(len(issue["comments"]), 1)
         self.assertEqual([c for c in calls if c[0].endswith("/comments")],
                          [("/repos/acme/widgets/issues/4/comments", {})])
+
+    def test_who_may_merge_is_what_the_branch_says(self):
+        p = self.provider()
+        with mock.patch.object(ForgejoProvider, "_request",
+                               return_value='{"user_can_merge": false}') as request:
+            self.assertIs(p.can_land("acme/widgets", "alice", "release/1"), False)
+        self.assertEqual(request.call_args.args[0], "/repos/acme/widgets/branches/release%2F1")
 
     def test_a_short_page_ends_the_pagination(self):
         p = self.provider()

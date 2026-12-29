@@ -393,6 +393,7 @@ gw milestone close TITLE [--rename NEW [--carry]]
 gw cleanup [--issues | --pulls] [N]...             # git-cleanup's facts: resolved, empty, superseded, label hints
 gw issue create --title T --body-file F [--label L] [--assignee @me]
 gw pr create --title T --body-file F --head BRANCH [--base B] [--draft] [--label L] [--assignee @me] [--reviewer L]
+             [--milestone TITLE | --hold WHY]
 gw pr edit <n> --add-reviewer L | --remove-reviewer L · pr comment <n> --body-file F [--edit-last]
 gw pr reply <n> COMMENT-ID --body-file F · issue edit · issue comment
 gw issue edit|pr edit <n> [--add-label L] [--remove-label L] [--milestone TITLE]
@@ -433,6 +434,22 @@ preparation filled with a fake `claude` (`tests/fixtures/fake_claude.py`).
 `plugins/git-workflow/server/tests/README.md` says what each file is for.
 The mod's tests run with `claude plugin test plugins/git-workflow`, on the
 terminal and desktop surfaces.
+
+## Your own PRs ship by default — 0.81.0
+
+A PR entered the next release only when it closed an issue of the milestone or
+somebody labelled it. The others stayed out, and the plan did not name them:
+that is how a PR grows old while newer decisions contradict it. Now, where the
+default branch's CLAUDE.md says `release-train: yes`, `gw pr create` puts the
+PR in the open milestone, or under the `release` label when none is open. It
+does so only for an author who may merge into the default branch: a
+collaborator who may not still waits for the user's word. On a default branch
+with no protection, everybody with write access may.
+
+`--hold "<why>"` keeps a PR out and writes the reason on it. `gw release plan`
+lists in `left_out` the user's open PRs that would stay behind, and `release`
+and `release-cluster` ask for the fate of each: in, closed, or out with the
+reason.
 
 ## The analyses never call gh — 0.80.1
 

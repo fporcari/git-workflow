@@ -181,7 +181,10 @@ class FixtureProvider(Provider):
         return self._recorded("compares", "%s...%s" % (base, head))
 
     def file_at(self, repo, path, ref):
-        return self._recorded("files_at", "%s:%s" % (ref, path))
+        name = "%s:%s" % (ref, path)
+        if name not in (self.data.get("files_at") or {}):
+            raise RuntimeError("fixture has no file %s (HTTP 404)" % name)
+        return self.data["files_at"][name]
 
     def pr_diff(self, repo, n):
         diffs = self.data.get("diffs") or {}

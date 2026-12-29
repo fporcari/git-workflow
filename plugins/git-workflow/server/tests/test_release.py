@@ -116,6 +116,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual({n: (r["state"], r["from"], r["merge"]) for n, r in rows.items()},
                          {4: ("in", ["milestone"], "clean"), 5: ("in", ["label"], "clean")})
         self.assertEqual([row["n"] for row in got["uncovered"]], [41])
+        self.assertEqual(got["left_out"], [])       # 6 is bob's, not the user's
         self.assertEqual(got["base_sha"], git(self.origin, "rev-parse", "main"))
 
     def test_what_is_out_and_what_is_the_user_s_word(self):
@@ -157,6 +158,17 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "'One', 'Two'"):
             self.plan()
         self.assertEqual(self.plan(milestone="Two")[0]["milestone"], "Two")
+
+    def test_the_user_s_own_prs_left_behind_are_named(self):
+        self.pr(4, {"d.py": "4\n"}, author="alice")
+        self.pr(5, {"e.py": "5\n"}, milestone=False, author="alice")
+        self.pr(6, {"f.py": "6\n"}, milestone=False, author="alice",
+                base={"ref": "live", "sha": "x"})
+        self.pr(9, {"r.py": "9\n"}, milestone=False, author="alice",
+                head={"ref": "release_2212261030", "sha": "x"})
+        got, rows = self.plan()
+        self.assertEqual(list(rows), [4])
+        self.assertEqual([(r["n"], r["base"]) for r in got["left_out"]], [(5, "main"), (6, "live")])
 
     def test_an_open_release_pr_is_found(self):
         self.pr(9, {"r.py": "9\n"}, milestone=False, head={"ref": "release_2212261030", "sha": "x"})

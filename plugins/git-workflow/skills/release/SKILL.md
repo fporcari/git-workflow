@@ -26,12 +26,16 @@ What goes in is the user's word, given in one of two ways:
   issues, in the project's Regia or on the forge, and an open PR in it is
   the work on one of them (`release-cluster` puts it there after its check,
   `issue-loop` when it opens it).
-- **The `release` label**, on any PR outside the milestone, his own
-  included, since Forgejo never lets an author approve his own: a
+- **The `release` label**, on any PR outside the milestone: a
   collaborator's PR, a fix that came up at the last minute. `pr-loop` is
   where a PR gets labelled.
 
 A repository with no open milestone releases on the label alone.
+
+**His own PRs go in by default**, so that none of them ages: on a repository
+whose CLAUDE.md says `release-train: yes`, `gw pr create` puts each in the
+open milestone, or under the label when there is none. One stays out only on
+his word (`--hold "<why>"`), and the next plan names it again.
 
 ## The ledger
 
@@ -71,11 +75,19 @@ facts are not recomputed by hand:
   at the build: drop one of the two, or realign the PR first (`pr-loop` A3).
 - `uncovered[]`: open issues of the milestone that no PR closes. They do not
   ship, and he hears it now, by number, not after the merge.
+- `left_out[]`: his own open PRs that neither the milestone nor the label
+  puts in, on any base. Each one gets a fate now, his word, with the one you
+  propose: **in** (`gw pr edit <n> --milestone "<title>"`, or
+  `--add-label release`), **closed** as superseded
+  (`gw pr close <n> --body-file <f>`), or **out of this one**, with the
+  reason in the report. A PR of his that is `out` in `pulls[]`, a draft or
+  one on another base, is asked about the same way. After a change, run the
+  plan again.
 - `for_the_tester`: the PR still carries `needs-verification`. **It ships all
   the same**: the tester is who verifies it, so it gets an entry of its own in
   the round (step 6). Never hold a release for that label.
 
-Nothing `in`: stop, there is nothing to release.
+Nothing `in` and nothing in `left_out`: stop, there is nothing to release.
 
 A protection rule on the default branch that asks for an approval
 (`required_approvals` above 0) or keeps a merge whitelist without him would
@@ -84,7 +96,8 @@ required approvals 0, merge whitelist with him alone. The release is built
 all the same; only the merge waits for the setting.
 
 Show the plan and ask **once**: the `ask` rows, the conflicts, the uncovered
-issues. With none of the three, say what goes in and build.
+issues, the fate of his PRs left out. With none of the four, say what goes in
+and build.
 
 ## 2. The branch
 
